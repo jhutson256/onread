@@ -66,11 +66,10 @@ class ReminderRepository(
 
         val pendingReminders = reminderDao.getPendingRemindersList()
         val matchingReminders = pendingReminders.filter { oldReminder ->
-            if (reminder.threadId > 0L) {
+            val sameConversation = reminder.threadId <= 0L ||
+                oldReminder.threadId <= 0L ||
                 oldReminder.threadId == reminder.threadId
-            } else {
-                isPhoneNumberMatch(oldReminder.phoneNumber, reminder.phoneNumber)
-            }
+            sameConversation && isPhoneNumberMatch(oldReminder.phoneNumber, reminder.phoneNumber)
         }
 
         Log.d(
@@ -246,6 +245,49 @@ class ReminderRepository(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Dismisses the current pending reminder for an outgoing response.  The
+     * lookup is deliberately done against the live pending rows, rather than
+     * an ID retained from the incoming message that may already be replaced.
+     */
+    suspend fun dismissPendingRemindersForConversation(
+        context: Context,
+        phoneNumber: String,
+        threadId: Long = 0L
+    ) {
+        if (phoneNumber.isBlank()) return
+
+        val pendingReminders = reminderDao.getPendingRemindersList()
+        val matches = pendingReminders.filter { reminder ->
+            val sameConversation = threadId <= 0L ||
+                reminder.threadId <= 0L ||
+                reminder.threadId == threadId
+            sameConversation && isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+        }
+
+        if (matches.isEmpty()) {
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "No pending reminder matched outgoing response: phone=$phoneNumber, threadId=$threadId"
+            )
+            return
+        }
+
+        for (reminder in matches) {
+            reminderDao.updateReminder(reminder.copy(status = "DISMISSED"))
+            NotificationHelper.cancelReminderAlarm(context, reminder.id)
+            try {
+                NotificationManagerCompat.from(context).cancel(reminder.id.toInt())
+            } catch (_: Exception) {
+            }
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "Dismissed reminder ID ${reminder.id} after outgoing response; " +
+                    "phone=$phoneNumber, threadId=$threadId"
+            )
         }
     }
 
