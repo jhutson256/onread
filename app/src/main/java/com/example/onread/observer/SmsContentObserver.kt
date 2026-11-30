@@ -498,7 +498,7 @@ class SmsContentObserver(
                             }
                             Telephony.Sms.MESSAGE_TYPE_SENT, Telephony.Sms.MESSAGE_TYPE_OUTBOX -> {
                                 Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING SMS/RCS to $resolvedAddress (id: $id)")
-                                processOutgoingMessage(resolvedAddress)
+                                processOutgoingMessage(resolvedAddress, threadId ?: 0L)
                             }
                             else -> {
                                 Log.d("ONREAD_CONSISTENCY", "Unhandled SMS/RCS type $type for message $id")
@@ -625,7 +625,11 @@ class SmsContentObserver(
                                 rawSender = resolveAddress(context, null, threadId)
                                 Log.d("ONREAD_CONSISTENCY", "MMS id=$id fallback resolveAddress for threadId=$threadId: rawSender='$rawSender'")
                             }
-                            val sender = cleanMmsAddress(rawSender) ?: resolveAddress(context, rawSender, threadId)
+                            // A numeric MMS address can be a canonical-address
+                            // provider token. Always resolve it before contact
+                            // matching; otherwise group senders become duplicate
+                            // contacts keyed by the token.
+                            val sender = resolveAddress(context, rawSender, threadId)
                             if (sender == null) {
                                 Log.d("ONREAD_CONSISTENCY", "MMS sender address is null or empty for message $id. Skipping.")
                                 continue
@@ -653,10 +657,12 @@ class SmsContentObserver(
                             if (recipients.isEmpty() && threadId != null && threadId > 0) {
                                 recipients = getAddressesForThread(context, threadId)
                             }
-                            val resolvedRecipients = recipients.mapNotNull { recipient -> resolveAddress(context, recipient, threadId) }.distinct()
+                            val resolvedRecipients = recipients.mapNotNull { recipient ->
+                                resolveAddress(context, recipient, threadId)
+                            }.distinct()
                             Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING MMS (id: $id) to recipients: $resolvedRecipients")
                             for (recipient in resolvedRecipients) {
-                                processOutgoingMessage(recipient)
+                                processOutgoingMessage(recipient, threadId ?: 0L)
                             }
                         } else {
                             Log.d("ONREAD_CONSISTENCY", "Unhandled MMS msg_box $msgBox, m_type $mType for message $id")
@@ -696,14 +702,18 @@ class SmsContentObserver(
         }
 
         val normalizedAddress = senderAddress.replace(Regex("[^0-9+]"), "")
-        val inputDigits = senderAddress.replace(Regex("[^0-9]"), "")
+            .ifEmpty { senderAddress.trim() }
+        val inputDigits = normalizedAddress.replace(Regex("[^0-9]"), "")
 
         var contactSetting = mutableContactSettings.find { setting ->
-            val settingDigits = setting.phoneNumber.replace(Regex("[^0-9]"), "")
-            (settingDigits == inputDigits) ||
-                (inputDigits.length >= 10 && settingDigits.length >= 10 && inputDigits.takeLast(10) == settingDigits.takeLast(10)) ||
-                (inputDigits.isNotEmpty() && settingDigits.isNotEmpty() && (inputDigits.endsWith(settingDigits) || settingDigits.endsWith(inputDigits)))
+            contactAddressesMatch(setting.phoneNumber, normalizedAddress)
         }
+
+        Log.d(
+            "ONREAD_CONSISTENCY",
+            "Incoming contact lookup: rawSender='$senderAddress', resolvedSender='$normalizedAddress', " +
+                "threadId=$threadId, group=${threadId > 0L}, matched=${contactSetting?.contactId}"
+        )
 
         if (contactSetting == null) {
             val contactId = "${sourceTag.lowercase().replace('/', '_')}_${System.currentTimeMillis()}_${normalizedAddress.takeLast(6)}"
@@ -718,7 +728,7 @@ class SmsContentObserver(
             )
             contactDao.insertContactSetting(contactSetting)
             mutableContactSettings.add(contactSetting)
-            Log.d("ONREAD_CONSISTENCY", "Auto-inserted default ContactSettingEntity for sender $senderAddress ($displayName, isSavedContact=$isSaved)")
+            Log.d("ONREAD_CONSISTENCY", "Created ContactSettingEntity ${contactSetting.contactId} for resolved sender $normalizedAddress ($displayName, isSavedContact=$isSaved)")
         }
 
         val groups = groupDao.getAllGroups().first()
@@ -740,7 +750,7 @@ class SmsContentObserver(
         val messageText = determineMmsBody(body, subject)
 
         val reminder = ReminderEntity(
-            phoneNumber = senderAddress,
+            phoneNumber = normalizedAddress,
             contactName = contactSetting.displayName,
             messageBody = messageText,
             timestamp = timestampMs,
@@ -777,18 +787,29 @@ class SmsContentObserver(
         }
     }
 
-    private suspend fun processOutgoingMessage(recipientAddress: String) {
+    private suspend fun processOutgoingMessage(recipientAddress: String, threadId: Long = 0L) {
         val reminderRepository = ReminderRepository(database.reminderDao())
-        val cleanDigits = recipientAddress.filter { it.isDigit() }
-        val normalized = recipientAddress.replace(Regex("[^0-9+]"), "").ifEmpty { recipientAddress }
-        reminderRepository.dismissPendingRemindersForNumber(context, normalized)
-        if (cleanDigits.isNotEmpty() && cleanDigits != normalized) {
-            reminderRepository.dismissPendingRemindersForNumber(context, cleanDigits)
+        val normalized = recipientAddress.replace(Regex("[^0-9+]"), "")
+            .ifEmpty { recipientAddress.trim() }
+        reminderRepository.dismissPendingRemindersForConversation(
+            context = context,
+            phoneNumber = normalized,
+            threadId = threadId
+        )
+        Log.d("ONREAD_CONSISTENCY", "Processed outgoing response: rawRecipient='$recipientAddress', resolvedRecipient='$normalized', threadId=$threadId")
+    }
+
+    private fun contactAddressesMatch(first: String, second: String): Boolean {
+        val firstDigits = first.filter { it.isDigit() }
+        val secondDigits = second.filter { it.isDigit() }
+        if (firstDigits.isEmpty() || secondDigits.isEmpty()) {
+            return first.trim().equals(second.trim(), ignoreCase = true)
         }
-        if (recipientAddress != normalized && recipientAddress != cleanDigits) {
-            reminderRepository.dismissPendingRemindersForNumber(context, recipientAddress)
-        }
-        Log.d("ONREAD_CONSISTENCY", "Dismissed pending reminders and cancelled alarms for recipient: $recipientAddress")
+        if (firstDigits == secondDigits) return true
+        if (firstDigits.length >= 10 && secondDigits.length >= 10 &&
+            firstDigits.takeLast(10) == secondDigits.takeLast(10)
+        ) return true
+        return firstDigits.endsWith(secondDigits) || secondDigits.endsWith(firstDigits)
     }
 
     private fun getMmsAddresses(mmsId: Long, targetType: Int): List<String> {
