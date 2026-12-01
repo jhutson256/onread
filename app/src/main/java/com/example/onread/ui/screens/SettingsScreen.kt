@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.onread.ui.components.InfoButton
 import com.example.onread.ui.viewmodel.SettingsViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -243,11 +244,18 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Text(
-                            text = "Default Reminder Delay",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "When to remind me",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "When to remind me",
+                                description = "How long Onread waits after someone texts you before " +
+                                        "reminding you to reply. People and groups can have their own timing."
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(4.dp))
 
@@ -309,12 +317,20 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = "Use Clock Based Reminders",
-                                    style =
-                                        MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Remind me at the same time each day",
+                                        style =
+                                            MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Remind me at the same time each day",
+                                        description = "Instead of waiting a set amount of time, Onread " +
+                                                "reminds you at one time of day, like 8:00 PM."
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -350,7 +366,7 @@ fun SettingsScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Target Time",
+                                        text = "Remind me at",
                                         style =
                                             MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium
@@ -421,12 +437,20 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(
-                                text = "Saved Contacts Only",
-                                style =
-                                    MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Only people I've saved",
+                                    style =
+                                        MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                InfoButton(
+                                    title = "Only people I've saved",
+                                    description = "When this is on, texts from numbers that aren't in " +
+                                            "your contacts won't create reminders."
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(4.dp))
 
@@ -462,11 +486,19 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Snooze Button in Notification",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Let me snooze reminders",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Let me snooze reminders",
+                                        description = "Adds a button to the notification so you can push " +
+                                                "the reminder back for a while."
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Show a snooze action button on reminder notifications.",
@@ -487,7 +519,7 @@ fun SettingsScreen(
 
                             // --- Snooze Duration ---
                             Text(
-                                text = "Snooze Duration",
+                                text = "Snooze for",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
@@ -539,7 +571,7 @@ fun SettingsScreen(
 
                             // --- Maximum Snooze Count ---
                             Text(
-                                text = "Maximum Snooze Count",
+                                text = "Snooze up to",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
@@ -591,12 +623,20 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = "Notification Listener (RCS & Messages)",
-                                    style =
-                                        MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Catch chat messages (RCS)",
+                                        style =
+                                            MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Catch chat messages (RCS)",
+                                        description = "Lets Onread notice chat messages from Google Messages " +
+                                                "and similar apps, not just regular texts."
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -667,12 +707,19 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Text(
-                            text = "Required Permissions",
-                            style =
-                                MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "What Onread needs",
+                                style =
+                                    MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "What Onread needs",
+                                description = "Onread can't work without these. It needs them to " +
+                                        "notice texts and remind you on time."
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
@@ -787,7 +834,7 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Grant All Permissions")
+                                Text("Allow everything")
                             }
                         }
                     }
@@ -856,7 +903,7 @@ fun SettingsScreen(
                         showTimePicker = false
                     }
                 ) {
-                    Text("CANCEL")
+                    Text("Cancel")
                 }
             }
         ) {

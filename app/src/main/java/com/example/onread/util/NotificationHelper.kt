@@ -69,7 +69,7 @@ object NotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_onread_notification)
-            .setContentTitle("Unreplied text from $contactName")
+            .setContentTitle("$contactName is waiting to hear from you")
             .setContentText(messageBody)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -83,7 +83,7 @@ object NotificationHelper {
                 chatIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Open Chat", chatPendingIntent)
+            builder.addAction(0, "Reply now", chatPendingIntent)
         }
 
         if (snoozeEnabled && currentSnoozeCount < maxSnoozeCount) {
@@ -97,7 +97,7 @@ object NotificationHelper {
                 snoozeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Snooze (${snoozeDurationMinutes}m)", snoozePendingIntent)
+            builder.addAction(0, "Remind me in $snoozeDurationMinutes min", snoozePendingIntent)
         }
 
         try {
