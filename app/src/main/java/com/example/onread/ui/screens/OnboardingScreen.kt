@@ -45,6 +45,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.onread.R
+import com.example.onread.data.ReplyStyle
+import com.example.onread.data.ReplyStyles
+import com.example.onread.ui.components.ReplyStyleOption
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import kotlinx.coroutines.launch
@@ -59,22 +62,27 @@ import kotlinx.coroutines.launch
  * isFirstRun = false -> (replay) skips that page, because answering it again
  *                       would reset every contact's reminder setting.
  *
- * onFinish(enableAllContacts) is called when the person finishes or skips.
+ * isFirstRun = true also includes the "How do you like to reply?" page.
+ *
+ * onFinish(enableAllContacts, replyStyle) is called when the person finishes or skips.
+ * replyStyle is null if they chose "I'll set it up myself" or never reached that page.
  */
 
 // The pages, in order. Add, remove or reorder pages here.
 private enum class OnboardingPage {
-    WELCOME, HOW_IT_WORKS, PERMISSIONS, WHO_TO_WATCH, ALL_SET
+    WELCOME, HOW_IT_WORKS, PERMISSIONS, WHO_TO_WATCH, REPLY_STYLE, ALL_SET
 }
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun OnboardingScreen(
     isFirstRun: Boolean,
-    onFinish: (enableAllContacts: Boolean) -> Unit
+    onFinish: (enableAllContacts: Boolean, replyStyle: ReplyStyle?) -> Unit
 ) {
     val pages = remember(isFirstRun) {
-        OnboardingPage.entries.filter { isFirstRun || it != OnboardingPage.WHO_TO_WATCH }
+        OnboardingPage.entries.filter {
+            isFirstRun || (it != OnboardingPage.WHO_TO_WATCH && it != OnboardingPage.REPLY_STYLE)
+        }
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
@@ -82,6 +90,12 @@ fun OnboardingScreen(
 
     // Answer from the "Who should Onread watch?" page (first run only).
     var enableAllContacts by remember { mutableStateOf(true) }
+
+    // Answer from the "How do you like to reply?" page (first run only).
+    // null means "I'll set it up myself".
+    var selectedStyleId by remember { mutableStateOf<String?>(ReplyStyles.RECOMMENDED.id) }
+    // Only apply a style if the person actually saw that page (not if they skipped early).
+    var hasSeenStylePage by remember { mutableStateOf(false) }
 
     // ===== Permission status (same checks as the Settings screen) =====
     // Shows the friendly "Onread needs this" message.
@@ -148,6 +162,15 @@ fun OnboardingScreen(
     val currentPage = pages[pagerState.currentPage]
     val isLastPage = pagerState.currentPage == pages.lastIndex
 
+    LaunchedEffect(currentPage) {
+        if (currentPage == OnboardingPage.REPLY_STYLE) hasSeenStylePage = true
+    }
+
+    fun finish() {
+        val chosenStyle = if (hasSeenStylePage) ReplyStyles.byId(selectedStyleId) else null
+        onFinish(enableAllContacts, chosenStyle)
+    }
+
     fun goToPage(index: Int) {
         scope.launch { pagerState.animateScrollToPage(index) }
     }
@@ -160,7 +183,7 @@ fun OnboardingScreen(
                     !allPermissionsGranted && !showPermissionWarning -> {
                 showPermissionWarning = true
             }
-            isLastPage -> onFinish(enableAllContacts)
+            isLastPage -> finish()
             else -> goToPage(pagerState.currentPage + 1)
         }
     }
@@ -186,7 +209,7 @@ fun OnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!isLastPage) {
-                    TextButton(onClick = { onFinish(enableAllContacts) }) {
+                    TextButton(onClick = { finish() }) {
                         Text("Skip")
                     }
                 }
@@ -282,6 +305,10 @@ fun OnboardingScreen(
                         OnboardingPage.WHO_TO_WATCH -> WhoToWatchPage(
                             enableAllContacts = enableAllContacts,
                             onChoiceChange = { enableAllContacts = it }
+                        )
+                        OnboardingPage.REPLY_STYLE -> ReplyStylePage(
+                            selectedStyleId = selectedStyleId,
+                            onSelect = { selectedStyleId = it }
                         )
                         OnboardingPage.ALL_SET -> AllSetPage()
                     }
@@ -506,6 +533,39 @@ private fun WhoToWatchPage(
 }
 
 @Composable
+private fun ReplyStylePage(
+    selectedStyleId: String?,
+    onSelect: (String?) -> Unit
+) {
+    PageTitle("How do you like to reply?")
+    Spacer(modifier = Modifier.height(8.dp))
+    PageBody("Pick a style to start with. You can fine-tune everything later in Settings.")
+    Spacer(modifier = Modifier.height(24.dp))
+
+    Column(
+        modifier = Modifier.selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ReplyStyles.all.forEach { style ->
+            ReplyStyleOption(
+                title = style.name,
+                description = style.description,
+                example = style.example,
+                badge = if (style == ReplyStyles.RECOMMENDED) "Recommended" else null,
+                selected = selectedStyleId == style.id,
+                onClick = { onSelect(style.id) }
+            )
+        }
+        ReplyStyleOption(
+            title = "I'll set it up myself",
+            description = "Start with the standard settings and adjust them in Settings.",
+            selected = selectedStyleId == null,
+            onClick = { onSelect(null) }
+        )
+    }
+}
+
+@Composable
 private fun AllSetPage() {
     PageTitle("You're all set!")
     Spacer(modifier = Modifier.height(8.dp))
@@ -517,10 +577,10 @@ private fun AllSetPage() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TabTourRow(Icons.Rounded.NotificationsActive, "Reminders", "See and dismiss your active reminders.")
-            TabTourRow(Icons.Rounded.ContactPhone, "Contacts", "Turn reminders on or off and set custom delays.")
+            TabTourRow(Icons.Rounded.NotificationsActive, "To Reply", "See who's waiting to hear from you.")
+            TabTourRow(Icons.Rounded.ContactPhone, "People", "Choose who gets reminders and give people their own timing.")
             TabTourRow(Icons.Rounded.Group, "Groups", "Give a whole group the same reminder settings.")
-            TabTourRow(Icons.Rounded.Settings, "Settings", "Default delay, snooze, permissions, and this tutorial.")
+            TabTourRow(Icons.Rounded.Settings, "Settings", "Your reply style, timing, snooze, permissions, and this tutorial.")
         }
     }
 }

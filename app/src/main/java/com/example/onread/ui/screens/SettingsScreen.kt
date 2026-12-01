@@ -11,6 +11,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
@@ -27,7 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.onread.data.ReplyStyles
 import com.example.onread.ui.components.InfoButton
+import com.example.onread.ui.components.ReplyStyleOption
 import com.example.onread.ui.viewmodel.SettingsViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -61,6 +66,13 @@ fun SettingsScreen(
     val defaultDelayMinutes by viewModel.defaultDelayMinutes.collectAsState()
     val savedContactsOnly by viewModel.savedContactsOnly.collectAsState()
     val snoozeEnabled by viewModel.snoozeEnabled.collectAsState()
+
+    // Reply styles (setting presets)
+    val replySettings by viewModel.replySettings.collectAsState()
+    val lastReplyStyleId by viewModel.lastReplyStyleId.collectAsState()
+    val currentStyle = replySettings?.let { ReplyStyles.matching(it) }
+    val lastStyle = ReplyStyles.byId(lastReplyStyleId)
+    var showStylePicker by remember { mutableStateOf(false) }
     val snoozeDurationMinutes by viewModel.snoozeDurationMinutes.collectAsState()
     val maxSnoozeCount by viewModel.maxSnoozeCount.collectAsState()
     val useSpecificTime by viewModel.useSpecificTime.collectAsState()
@@ -194,6 +206,51 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            // Reply Style Card (setting presets)
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Your reply style",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "Reply styles",
+                                description = "A reply style sets your timing, snooze and contact " +
+                                        "settings all at once. Pick one to start, then change anything " +
+                                        "below. It won't change the timing you gave specific people or groups."
+                            )
+                        }
+                        Text(
+                            text = when {
+                                currentStyle != null -> currentStyle.name
+                                lastStyle != null -> "Custom (started from ${lastStyle.name})"
+                                else -> "Your own settings"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = currentStyle?.description
+                                ?: "You've adjusted the settings below to fit you.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { showStylePicker = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Change style")
+                        }
+                    }
                 }
             }
 
@@ -867,6 +924,75 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // ===== Choose a reply style popup =====
+    if (showStylePicker) {
+        var selectedStyleId by remember { mutableStateOf(currentStyle?.id) }
+        val selectedStyle = ReplyStyles.byId(selectedStyleId)
+
+        AlertDialog(
+            onDismissRequest = { showStylePicker = false },
+            title = { Text("Choose a reply style") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ReplyStyles.all.forEach { style ->
+                        ReplyStyleOption(
+                            title = style.name,
+                            description = style.description,
+                            example = style.example,
+                            badge = when (style) {
+                                currentStyle -> "Current"
+                                ReplyStyles.RECOMMENDED -> "Recommended"
+                                else -> null
+                            },
+                            selected = selectedStyleId == style.id,
+                            onClick = { selectedStyleId = style.id }
+                        )
+                    }
+
+                    // Confirmation: warn before replacing customized settings.
+                    if (currentStyle == null && selectedStyle != null) {
+                        Text(
+                            text = "This will replace your current timing, snooze and " +
+                                    "contact settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    // Same rule as turning on "Remind me at the same time each day".
+                    if (selectedStyle?.useSpecificTime == true && currentStyle != selectedStyle) {
+                        Text(
+                            text = "This style reminds you at a set time, so it also clears " +
+                                    "the custom delays you gave specific people.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selectedStyle?.let { viewModel.applyReplyStyle(it) }
+                        showStylePicker = false
+                    },
+                    enabled = selectedStyle != null && selectedStyle != currentStyle
+                ) {
+                    Text("Use this style")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStylePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showTimePicker) {

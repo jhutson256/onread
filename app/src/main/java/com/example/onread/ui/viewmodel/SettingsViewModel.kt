@@ -3,6 +3,8 @@ package com.example.onread.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.onread.data.ReplySettings
+import com.example.onread.data.ReplyStyle
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.repository.ContactRepository
 import com.example.onread.data.repository.SettingsRepository
@@ -41,6 +43,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     val specificTimeMinute: StateFlow<Int> = settingsRepository.specificTimeMinuteFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 30)
+
+    // ===== Reply styles (setting presets) =====
+    val replySettings: StateFlow<ReplySettings?> = settingsRepository.replySettingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val lastReplyStyleId: StateFlow<String?> = settingsRepository.lastReplyStyleIdFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun applyReplyStyle(style: ReplyStyle) {
+        viewModelScope.launch {
+            settingsRepository.applyReplyStyle(style)
+            // Same rule as turning on "same time each day" by hand.
+            if (style.useSpecificTime) {
+                contactRepository.clearCustomDelaysForClockMode()
+            }
+        }
+    }
 
     fun updateColorTheme(theme: String) {
         viewModelScope.launch {
