@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -530,34 +531,81 @@ fun GroupMembersDialog(
     onDismiss: () -> Unit,
     onToggleContact: (String, Boolean) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val normalizedSearchQuery = searchQuery.trim()
+    val filteredContacts = remember(contacts, normalizedSearchQuery) {
+        if (normalizedSearchQuery.isEmpty()) {
+            contacts
+        } else {
+            contacts.filter { contact ->
+                contact.displayName.contains(normalizedSearchQuery, ignoreCase = true) ||
+                        contact.phoneNumber.contains(normalizedSearchQuery, ignoreCase = true)
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Members of ${group.name}") },
         text = {
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .heightIn(min = 100.dp, max = 400.dp)
             ) {
-                items(contacts, key = { it.contactId }) { contact ->
-                    val isInGroup = contact.groupId == group.id
-                    Row(
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    placeholder = { Text("Search by name or phone") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null)
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium
+                )
+
+                if (filteredContacts.isEmpty()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleContact(contact.contactId, !isInGroup) }
-                            .padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = contact.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text(text = contact.phoneNumber, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Checkbox(
-                            checked = isInGroup,
-                            onCheckedChange = { checked -> onToggleContact(contact.contactId, checked) }
+                        Text(
+                            text = if (contacts.isEmpty()) "No contacts available" else "No contacts found.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(filteredContacts, key = { it.contactId }) { contact ->
+                            val isInGroup = contact.groupId == group.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onToggleContact(contact.contactId, !isInGroup) }
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(text = contact.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                    Text(text = contact.phoneNumber, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Checkbox(
+                                    checked = isInGroup,
+                                    onCheckedChange = { checked -> onToggleContact(contact.contactId, checked) }
+                                )
+                            }
+                        }
                     }
                 }
             }
