@@ -51,12 +51,12 @@ fun MainScreen(
     if (hasSeenOnboarding == false || isReplayingTutorial) {
         OnboardingScreen(
             isFirstRun = !isReplayingTutorial,
-            onFinish = { enableAllContacts ->
+            onFinish = { enableAllContacts, replyStyle ->
                 if (isReplayingTutorial) {
                     // Replay: just close it. Don't touch contact settings.
                     isReplayingTutorial = false
                 } else {
-                    viewModel.setOnboardingCompleted(enableAllContacts)
+                    viewModel.setOnboardingCompleted(enableAllContacts, replyStyle)
                 }
             }
         )
