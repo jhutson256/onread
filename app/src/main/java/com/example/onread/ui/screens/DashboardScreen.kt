@@ -57,7 +57,7 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Reminders Dashboard",
+                    text = "Waiting on you",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -72,13 +72,13 @@ fun DashboardScreen(
                 FilterChip(
                     selected = selectedFilter == "PENDING",
                     onClick = { selectedFilter = "PENDING" },
-                    label = { Text("Pending") },
+                    label = { Text("Waiting") },
                     leadingIcon = { Icon(Icons.Rounded.NotificationsActive, contentDescription = null) }
                 )
                 FilterChip(
                     selected = selectedFilter == "HANDLED",
                     onClick = { selectedFilter = "HANDLED" },
-                    label = { Text("History") },
+                    label = { Text("Done") },
                     leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) }
                 )
                 FilterChip(
@@ -104,7 +104,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "No reminders found",
+                            text = "You're all caught up!",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -193,7 +193,12 @@ fun ReminderCard(
                     }
                 ) {
                     Text(
-                        text = reminder.status,
+                        text = when (reminder.status) {
+                            "PENDING" -> "Waiting"
+                            "SENT" -> "Reminded"
+                            "HANDLED", "DISMISSED" -> "Done"
+                            else -> reminder.status.lowercase().replaceFirstChar { it.uppercase() }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         color = when (reminder.status) {
@@ -220,7 +225,7 @@ fun ReminderCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Received: $timeFormatted",
+                text = "Texted you on $timeFormatted",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline
             )
@@ -233,16 +238,16 @@ fun ReminderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete reminder", tint = MaterialTheme.colorScheme.error)
                 }
                 if (reminder.status == "PENDING") {
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(onClick = onDismiss) {
-                        Text("Dismiss")
+                        Text("Skip")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(onClick = onMarkHandled) {
-                        Text("Mark Handled")
+                        Text("I replied")
                     }
                 }
             }
