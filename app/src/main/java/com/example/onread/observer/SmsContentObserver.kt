@@ -498,7 +498,7 @@ class SmsContentObserver(
                             }
                             Telephony.Sms.MESSAGE_TYPE_SENT, Telephony.Sms.MESSAGE_TYPE_OUTBOX -> {
                                 Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING SMS/RCS to $resolvedAddress (id: $id)")
-                                processOutgoingMessage(resolvedAddress, threadId ?: 0L)
+                                processOutgoingMessage(resolvedAddress, threadId ?: 0L, dateMs)
                             }
                             else -> {
                                 Log.d("ONREAD_CONSISTENCY", "Unhandled SMS/RCS type $type for message $id")
@@ -662,7 +662,7 @@ class SmsContentObserver(
                             }.distinct()
                             Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING MMS (id: $id) to recipients: $resolvedRecipients")
                             for (recipient in resolvedRecipients) {
-                                processOutgoingMessage(recipient, threadId ?: 0L)
+                                processOutgoingMessage(recipient, threadId ?: 0L, dateMs)
                             }
                         } else {
                             Log.d("ONREAD_CONSISTENCY", "Unhandled MMS msg_box $msgBox, m_type $mType for message $id")
@@ -696,7 +696,10 @@ class SmsContentObserver(
         val groupDao = database.groupDao()
 
         val isSaved = ContactSyncHelper.isContactSaved(context, senderAddress)
-        if (!shouldProcessSms(savedContactsOnly, isSaved)) {
+        // A group participant may not be saved individually, while the
+        // provider still gives us a real conversation and sender identity.
+        // Do not hide the group message or manufacture a contact for it.
+        if (!shouldProcessSms(savedContactsOnly, isSaved) && threadId <= 0L) {
             Log.d("ONREAD_CONSISTENCY", "Skipping incoming $sourceTag from $senderAddress: savedContactsOnly is true and contact is not saved in contacts.")
             return
         }
@@ -716,7 +719,11 @@ class SmsContentObserver(
         )
 
         if (contactSetting == null) {
-            val contactId = "${sourceTag.lowercase().replace('/', '_')}_${System.currentTimeMillis()}_${normalizedAddress.takeLast(6)}"
+            val contactId = if (threadId > 0L) {
+                "group_${threadId}_${normalizedAddress.takeLast(12)}"
+            } else {
+                "${sourceTag.lowercase().replace('/', '_')}_${System.currentTimeMillis()}_${normalizedAddress.takeLast(6)}"
+            }
             val displayName = getContactName(context, senderAddress)
             contactSetting = ContactSettingEntity(
                 contactId = contactId,
@@ -726,9 +733,13 @@ class SmsContentObserver(
                 customDelayMinutes = null,
                 isSavedContact = isSaved
             )
-            contactDao.insertContactSetting(contactSetting)
-            mutableContactSettings.add(contactSetting)
-            Log.d("ONREAD_CONSISTENCY", "Created ContactSettingEntity ${contactSetting.contactId} for resolved sender $normalizedAddress ($displayName, isSavedContact=$isSaved)")
+            if (threadId <= 0L) {
+                contactDao.insertContactSetting(contactSetting)
+                mutableContactSettings.add(contactSetting)
+                Log.d("ONREAD_CONSISTENCY", "Created ContactSettingEntity ${contactSetting.contactId} for resolved sender $normalizedAddress ($displayName, isSavedContact=$isSaved)")
+            } else {
+                Log.d("ONREAD_CONSISTENCY", "Using ephemeral group participant setting for threadId=$threadId, sender=$normalizedAddress")
+            }
         }
 
         val groups = groupDao.getAllGroups().first()
@@ -787,14 +798,19 @@ class SmsContentObserver(
         }
     }
 
-    private suspend fun processOutgoingMessage(recipientAddress: String, threadId: Long = 0L) {
+    private suspend fun processOutgoingMessage(
+        recipientAddress: String,
+        threadId: Long = 0L,
+        timestampMs: Long
+    ) {
         val reminderRepository = ReminderRepository(database.reminderDao())
         val normalized = recipientAddress.replace(Regex("[^0-9+]"), "")
             .ifEmpty { recipientAddress.trim() }
-        reminderRepository.dismissPendingRemindersForConversation(
+        reminderRepository.dismissPendingReminderForResponse(
             context = context,
             phoneNumber = normalized,
-            threadId = threadId
+            threadId = threadId,
+            responseTimestamp = timestampMs
         )
         Log.d("ONREAD_CONSISTENCY", "Processed outgoing response: rawRecipient='$recipientAddress', resolvedRecipient='$normalized', threadId=$threadId")
     }

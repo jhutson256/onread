@@ -71,10 +71,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     "Fetched reminder for ID $reminderId: $reminder"
                 )
 
-                if (
-                    reminder == null ||
-                    reminder.status != "PENDING"
-                ) {
+                if (reminder == null) {
                     Log.d(
                         TAG,
                         "Reminder not found or is no longer pending. " +
@@ -84,6 +81,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 }
 
                 if (intent.action == ACTION_SNOOZE) {
+                    if (reminder.status != "PENDING" && reminder.status != "SENT") {
+                        Log.d(TAG, "Snooze ignored for non-active reminder ID $reminderId")
+                        return@launch
+                    }
                     if (
                         snoozeEnabled &&
                         reminder.snoozeCount < maxSnoozeCount
@@ -136,6 +137,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
+                if (reminder.status != "PENDING") {
+                    Log.d(TAG, "Reminder ID $reminderId is no longer pending; not showing notification")
+                    return@launch
+                }
+
                 // Check the database again immediately before showing
                 // the notification. This prevents a dismissed reminder
                 // from being displayed if its alarm was already firing.
@@ -167,6 +173,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     latestReminder.phoneNumber,
                     latestReminder.threadId
                 )
+
+                // Delivery ends the current reminder lifecycle.  A snooze
+                // action can transition SENT back to PENDING and schedule the
+                // same record again, so it is not lost from snooze handling.
+                reminderDao.updateReminder(latestReminder.copy(status = "SENT"))
 
                 Log.d(
                     TAG,
