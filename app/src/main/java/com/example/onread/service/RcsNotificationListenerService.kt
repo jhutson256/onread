@@ -144,7 +144,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
                     text,
                     subject,
                     postTime,
-                    "${sbn.key}:$postTime",
+                    buildNotificationMessageId(notification, sbn.key, postTime, text),
                     isGroupNotification(notification, rawTitle)
                 )
             } catch (e: Exception) {
@@ -161,6 +161,17 @@ class RcsNotificationListenerService : NotificationListenerService() {
         sourceMessageId: String,
         isGroupChat: Boolean
     ) {
+        // SMS/MMS/RCS messages that are written to the system provider are
+        // already handled by SmsContentObserver, which has the authoritative
+        // provider message ID and thread ID.  The notification listener is a
+        // fallback for RCS messages absent from that provider.  Without this
+        // guard one physical group message can create both a thread-based
+        // reminder and a title/address-based reminder.
+        if (hasMatchingProviderSms(messageText, postTime)) {
+            Log.d(TAG, "Skipping notification-only insert because provider already contains the message; title='$rawTitle'")
+            return
+        }
+
         val database = AppDatabase.getDatabase(applicationContext)
         val contactDao = database.contactDao()
         val reminderDao = database.reminderDao()
@@ -247,6 +258,39 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
     }
 
+    private fun hasMatchingProviderSms(messageText: String?, postTime: Long): Boolean {
+        if (messageText.isNullOrBlank() ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        val start = (postTime - 15_000L).coerceAtLeast(0L)
+        val end = postTime + 15_000L
+        return try {
+            contentResolver.query(
+                Uri.parse("content://sms"),
+                arrayOf(Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+                "date >= ? AND date <= ? AND type = ?",
+                arrayOf(start.toString(), end.toString(), Telephony.Sms.MESSAGE_TYPE_INBOX.toString()),
+                null
+            )?.use { cursor ->
+                val bodyIndex = cursor.getColumnIndex(Telephony.Sms.BODY)
+                while (cursor.moveToNext()) {
+                    val providerBody = if (bodyIndex >= 0) cursor.getString(bodyIndex) else null
+                    if (providerBody?.trim() == messageText.trim()) return@use true
+                }
+                false
+            } ?: false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Unable to check provider for duplicate RCS message", e)
+            false
+        } catch (e: Exception) {
+            Log.w(TAG, "Provider duplicate check failed", e)
+            false
+        }
+    }
+
     companion object {
         private const val TAG = "RcsNotifListener"
 
@@ -321,6 +365,21 @@ class RcsNotificationListenerService : NotificationListenerService() {
             return Pair(title?.trim(), text?.trim())
         }
 
+        fun buildNotificationMessageId(
+            notification: Notification,
+            notificationKey: String,
+            postTime: Long,
+            messageText: String?
+        ): String {
+            val messages = notification.extras?.getParcelableArray(Notification.EXTRA_MESSAGES)
+            val lastMessage = messages?.lastOrNull() as? Bundle
+            val messageTimestamp = lastMessage?.getLong("timestamp", 0L) ?: 0L
+            val sender = lastMessage?.getCharSequence("sender")?.toString()?.trim().orEmpty()
+            val stableTime = if (messageTimestamp > 0L) messageTimestamp else postTime
+            val textHash = messageText?.trim()?.hashCode()?.toString(16) ?: "empty"
+            return "$notificationKey:$stableTime:${sender.lowercase()}:$textHash"
+        }
+
         fun isGroupNotification(notification: Notification, rawTitle: String?): Boolean {
             val extras = notification.extras ?: return false
             val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return false
@@ -330,8 +389,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
                 .distinctBy { it.lowercase() }
             val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
             val group = senders.size > 1 || (!conversationTitle.isNullOrBlank() &&
-                    !rawTitle.isNullOrBlank() &&
-                    !conversationTitle.equals(rawTitle.trim(), ignoreCase = true))
+                !rawTitle.isNullOrBlank() &&
+                !conversationTitle.equals(rawTitle.trim(), ignoreCase = true))
             if (group) {
                 Log.d(TAG, "Detected group notification: title='$rawTitle', conversationTitle='$conversationTitle', participants=$senders")
             }
@@ -398,6 +457,11 @@ class RcsNotificationListenerService : NotificationListenerService() {
             }
 
             return false
+        }
+
+        fun calculateTriggerTime(postTime: Long, delayMinutes: Int): Long {
+            val baseTime = if (postTime > 0) postTime else System.currentTimeMillis()
+            return baseTime + (delayMinutes * 60 * 1000L)
         }
 
         fun resolveContactSetting(
