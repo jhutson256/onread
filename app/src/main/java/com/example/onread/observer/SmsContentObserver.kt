@@ -257,6 +257,12 @@ class SmsContentObserver(
         fun resolveAddress(context: Context, rawAddress: String?, threadId: Long?): String? {
             val cleaned = cleanMmsAddress(rawAddress)
 
+            // Some providers expose the conversation/thread ID in ADDRESS.
+            // Do not mistake that token for a phone number or a participant.
+            if (threadId != null && threadId > 0L && cleaned?.toLongOrNull() == threadId) {
+                return "thread:$threadId"
+            }
+
             if (!cleaned.isNullOrBlank()) {
                 if (cleaned.all { it.isDigit() }) {
                     val canonical = getCanonicalAddress(context, cleaned)
@@ -279,7 +285,11 @@ class SmsContentObserver(
                 }
             }
 
+            // Some group/RCS providers leave ADDRESS empty or put only a
+            // participant token there.  Keep the conversation processable
+            // when the provider did give us a stable thread identity.
             return cleaned?.ifEmpty { null }
+                ?: threadId?.takeIf { it > 0L }?.let { "thread:$it" }
         }
     }
 
@@ -470,6 +480,10 @@ class SmsContentObserver(
                         }
 
                         val resolvedAddress = resolveAddress(context, rawAddress, threadId)
+
+                        if (resolvedAddress.isNullOrEmpty() && threadId != null && threadId > 0L) {
+                            Log.d("ONREAD_CONSISTENCY", "Using thread identity for SMS/RCS message $id: threadId=$threadId, rawAddress='$rawAddress'")
+                        }
 
                         if (resolvedAddress.isNullOrEmpty()) {
                             Log.d("ONREAD_CONSISTENCY", "SMS/RCS address could not be resolved for message $id. Skipping.")
@@ -704,9 +718,12 @@ class SmsContentObserver(
             return
         }
 
-        val normalizedAddress = senderAddress.replace(Regex("[^0-9+]"), "")
-            .ifEmpty { senderAddress.trim() }
-        val inputDigits = normalizedAddress.replace(Regex("[^0-9]"), "")
+        val normalizedAddress = if (senderAddress.startsWith("thread:")) {
+            senderAddress.trim()
+        } else {
+            senderAddress.replace(Regex("[^0-9+]"), "")
+                .ifEmpty { senderAddress.trim() }
+        }
 
         var contactSetting = mutableContactSettings.find { setting ->
             contactAddressesMatch(setting.phoneNumber, normalizedAddress)
