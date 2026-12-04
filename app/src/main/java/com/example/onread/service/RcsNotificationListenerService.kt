@@ -137,7 +137,14 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         serviceScope.launch {
             try {
-                processRcsNotification(rawTitle, text, subject, postTime, "${sbn.key}:$postTime")
+                processRcsNotification(
+                    rawTitle,
+                    text,
+                    subject,
+                    postTime,
+                    "${sbn.key}:$postTime",
+                    isGroupNotification(notification, rawTitle)
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing RCS notification from $packageName", e)
             }
@@ -149,7 +156,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
         messageText: String?,
         subject: String?,
         postTime: Long,
-        sourceMessageId: String
+        sourceMessageId: String,
+        isGroupChat: Boolean
     ) {
         val database = AppDatabase.getDatabase(applicationContext)
         val reminderRepository = ReminderRepository(database.reminderDao())
@@ -243,6 +251,23 @@ class RcsNotificationListenerService : NotificationListenerService() {
             }
 
             return Pair(title?.trim(), text?.trim())
+        }
+
+        fun isGroupNotification(notification: Notification, rawTitle: String?): Boolean {
+            val extras = notification.extras ?: return false
+            val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return false
+            val senders = messages.mapNotNull { item ->
+                (item as? Bundle)?.getCharSequence("sender")?.toString()?.trim()
+            }.filter { it.isNotBlank() && !it.equals("You", ignoreCase = true) && !it.equals("Me", ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+            val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+            val group = senders.size > 1 || (!conversationTitle.isNullOrBlank() &&
+                !rawTitle.isNullOrBlank() &&
+                !conversationTitle.equals(rawTitle.trim(), ignoreCase = true))
+            if (group) {
+                Log.d(TAG, "Detected group notification: title='$rawTitle', conversationTitle='$conversationTitle', participants=$senders")
+            }
+            return group
         }
 
         fun isOutgoingTitleOrText(rawTitle: String?, text: String?): Boolean {
