@@ -1,8 +1,10 @@
 package com.example.onread.ui.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.onread.data.ReplyStyle
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.entity.ContactSettingEntity
 import com.example.onread.data.entity.ReminderEntity
@@ -46,8 +48,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val defaultContactReminderEnabled: StateFlow<Boolean> = settingsRepository.defaultContactReminderEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    fun setOnboardingCompleted(enableReminders: Boolean) {
+    fun setOnboardingCompleted(enableReminders: Boolean, replyStyle: ReplyStyle? = null) {
         viewModelScope.launch {
+            // Apply the reply style picked in the tutorial (null = "I'll set it up myself").
+            if (replyStyle != null) {
+                settingsRepository.applyReplyStyle(replyStyle)
+                if (replyStyle.useSpecificTime) {
+                    contactRepository.clearCustomDelaysForClockMode()
+                }
+            }
             settingsRepository.setOnboardingCompleted(enableReminders)
             contactRepository.updateAllReminderSettings(enableReminders)
         }
@@ -96,6 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun markReminderHandled(reminder: ReminderEntity) {
         viewModelScope.launch {
             reminderRepository.updateReminder(reminder.copy(status = "HANDLED"))
+            Log.d("ONREAD_CONSISTENCY", "Reminder ID ${reminder.id} status changed ${reminder.status} -> HANDLED; reason=user tapped Mark Handled")
         }
     }
 

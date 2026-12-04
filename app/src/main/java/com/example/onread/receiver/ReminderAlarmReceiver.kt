@@ -29,6 +29,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         Log.d(TAG, "onReceive triggered with reminderId: $reminderId, action: ${intent.action}")
 
         val pendingResult = goAsync()
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val database = AppDatabase.getDatabase(context)
@@ -99,41 +100,76 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                                 triggerTime = newTriggerTime,
                                 snoozeCount = newSnoozeCount
                             )
-                            reminderDao.updateReminder(updatedReminder)
-                            NotificationHelper.scheduleReminderAlarm(context, reminderId, newTriggerTime)
-
-                            // Cancel current notification
-                            try {
-                                NotificationManagerCompat.from(context).cancel(reminderId.toInt())
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-
-                            Log.d(TAG, "Snoozed reminder ID $reminderId to $newTriggerTime (snoozeCount: $newSnoozeCount / $maxSnoozeCount)")
-                        } else {
-                            Log.d(TAG, "Snooze rejected: snoozeEnabled=$snoozeEnabled, currentSnoozeCount=${reminder.snoozeCount}, maxSnoozeCount=$maxSnoozeCount")
                         }
-                    } else {
-                        NotificationHelper.showReminderNotification(
-                            context,
-                            reminder.id,
-                            reminder.contactName,
-                            reminder.messageBody,
-                            snoozeEnabled,
-                            snoozeDurationMinutes,
-                            maxSnoozeCount,
-                            reminder.snoozeCount,
-                            reminder.phoneNumber,
-                            reminder.threadId
+
+                        Log.d(
+                            TAG,
+                            "Snoozed reminder ID $reminderId"
                         )
-                        Log.d(TAG, "Posted notification for reminder ID $reminderId (${reminder.contactName})")
+                    } else {
+                        Log.d(
+                            TAG,
+                            "Snooze rejected"
+                        )
                     }
-                } else {
-                    Log.d(TAG, "Reminder not found or status is not PENDING (status: ${reminder?.status})")
+
+                    return@launch
                 }
+
+                if (reminder.status != "PENDING") {
+                    Log.d(TAG, "Reminder ID $reminderId is no longer pending; not showing notification")
+                    return@launch
+                }
+
+                // Check the database again immediately before showing
+                // the notification. This prevents a dismissed reminder
+                // from being displayed if its alarm was already firing.
+                val latestReminder =
+                    reminderDao.getReminderById(reminderId).first()
+
+                if (
+                    latestReminder == null ||
+                    latestReminder.status != "PENDING"
+                ) {
+                    Log.d(
+                        TAG,
+                        "Not showing cancelled reminder ID " +
+                                "$reminderId. Status: " +
+                                "${latestReminder?.status}"
+                    )
+                    return@launch
+                }
+
+                NotificationHelper.showReminderNotification(
+                    context,
+                    latestReminder.id,
+                    latestReminder.contactName,
+                    latestReminder.messageBody,
+                    snoozeEnabled,
+                    snoozeDurationMinutes,
+                    maxSnoozeCount,
+                    latestReminder.snoozeCount,
+                    latestReminder.phoneNumber,
+                    latestReminder.threadId
+                )
+
+                // Delivery ends the current reminder lifecycle.  A snooze
+                // action can transition SENT back to PENDING and schedule the
+                // same record again, so it is not lost from snooze handling.
+                reminderDao.updateReminder(latestReminder.copy(status = "SENT"))
+
+                Log.d(
+                    TAG,
+                    "Posted notification for reminder ID " +
+                            "$reminderId (${latestReminder.contactName}); sourceType=${latestReminder.sourceType}, " +
+                            "sourceMessageId=${latestReminder.sourceMessageId}, status=${latestReminder.status}"
+                )
             } catch (e: Exception) {
-                Log.e(TAG, "Error processing alarm/snooze for reminder ID $reminderId", e)
-                e.printStackTrace()
+                Log.e(
+                    TAG,
+                    "Error processing reminder ID $reminderId",
+                    e
+                )
             } finally {
                 pendingResult.finish()
             }

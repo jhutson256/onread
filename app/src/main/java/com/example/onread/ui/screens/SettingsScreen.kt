@@ -11,6 +11,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
@@ -61,6 +64,13 @@ fun SettingsScreen(
     val defaultDelayMinutes by viewModel.defaultDelayMinutes.collectAsState()
     val savedContactsOnly by viewModel.savedContactsOnly.collectAsState()
     val snoozeEnabled by viewModel.snoozeEnabled.collectAsState()
+
+    // Reply styles (setting presets)
+    val replySettings by viewModel.replySettings.collectAsState()
+    val lastReplyStyleId by viewModel.lastReplyStyleId.collectAsState()
+    val currentStyle = replySettings?.let { ReplyStyles.matching(it) }
+    val lastStyle = ReplyStyles.byId(lastReplyStyleId)
+    var showStylePicker by remember { mutableStateOf(false) }
     val snoozeDurationMinutes by viewModel.snoozeDurationMinutes.collectAsState()
     val maxSnoozeCount by viewModel.maxSnoozeCount.collectAsState()
     val useSpecificTime by viewModel.useSpecificTime.collectAsState()
@@ -211,6 +221,51 @@ fun SettingsScreen(
                 }
             }
 
+            // Reply Style Card (setting presets)
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Your reply style",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "Reply styles",
+                                description = "A reply style sets your timing, snooze and contact " +
+                                        "settings all at once. Pick one to start, then change anything " +
+                                        "below. It won't change the timing you gave specific people or groups."
+                            )
+                        }
+                        Text(
+                            text = when {
+                                currentStyle != null -> currentStyle.name
+                                lastStyle != null -> "Custom (started from ${lastStyle.name})"
+                                else -> "Your own settings"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = currentStyle?.description
+                                ?: "You've adjusted the settings below to fit you.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { showStylePicker = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Change style")
+                        }
+                    }
+                }
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth()
@@ -258,11 +313,18 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Text(
-                            text = "Default Reminder Delay",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "When to remind me",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "When to remind me",
+                                description = "How long Onread waits after someone texts you before " +
+                                        "reminding you to reply. People and groups can have their own timing."
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(4.dp))
 
@@ -324,12 +386,20 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = "Use Clock Based Reminders",
-                                    style =
-                                        MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Remind me at the same time each day",
+                                        style =
+                                            MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Remind me at the same time each day",
+                                        description = "Instead of waiting a set amount of time, Onread " +
+                                                "reminds you at one time of day, like 8:00 PM."
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -365,7 +435,7 @@ fun SettingsScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Target Time",
+                                        text = "Remind me at",
                                         style =
                                             MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium
@@ -436,12 +506,20 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(
-                                text = "Saved Contacts Only",
-                                style =
-                                    MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Only people I've saved",
+                                    style =
+                                        MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                InfoButton(
+                                    title = "Only people I've saved",
+                                    description = "When this is on, texts from numbers that aren't in " +
+                                            "your contacts won't create reminders."
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(4.dp))
 
@@ -600,11 +678,19 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Snooze Button in Notification",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Let me snooze reminders",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Let me snooze reminders",
+                                        description = "Adds a button to the notification so you can push " +
+                                                "the reminder back for a while."
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Show a snooze action button on reminder notifications.",
@@ -625,7 +711,7 @@ fun SettingsScreen(
 
                             // --- Snooze Duration ---
                             Text(
-                                text = "Snooze Duration",
+                                text = "Snooze for",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
@@ -677,7 +763,7 @@ fun SettingsScreen(
 
                             // --- Maximum Snooze Count ---
                             Text(
-                                text = "Maximum Snooze Count",
+                                text = "Snooze up to",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
@@ -729,12 +815,20 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = "Notification Listener (RCS & Messages)",
-                                    style =
-                                        MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Catch chat messages (RCS)",
+                                        style =
+                                            MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Catch chat messages (RCS)",
+                                        description = "Lets Onread notice chat messages from Google Messages " +
+                                                "and similar apps, not just regular texts."
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -805,12 +899,19 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Text(
-                            text = "Required Permissions",
-                            style =
-                                MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "What Onread needs",
+                                style =
+                                    MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "What Onread needs",
+                                description = "Onread can't work without these. It needs them to " +
+                                        "notice texts and remind you on time."
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
@@ -925,7 +1026,7 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Grant All Permissions")
+                                Text("Allow everything")
                             }
                         }
                     }
@@ -958,6 +1059,75 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // ===== Choose a reply style popup =====
+    if (showStylePicker) {
+        var selectedStyleId by remember { mutableStateOf(currentStyle?.id) }
+        val selectedStyle = ReplyStyles.byId(selectedStyleId)
+
+        AlertDialog(
+            onDismissRequest = { showStylePicker = false },
+            title = { Text("Choose a reply style") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ReplyStyles.all.forEach { style ->
+                        ReplyStyleOption(
+                            title = style.name,
+                            description = style.description,
+                            example = style.example,
+                            badge = when (style) {
+                                currentStyle -> "Current"
+                                ReplyStyles.RECOMMENDED -> "Recommended"
+                                else -> null
+                            },
+                            selected = selectedStyleId == style.id,
+                            onClick = { selectedStyleId = style.id }
+                        )
+                    }
+
+                    // Confirmation: warn before replacing customized settings.
+                    if (currentStyle == null && selectedStyle != null) {
+                        Text(
+                            text = "This will replace your current timing, snooze and " +
+                                    "contact settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    // Same rule as turning on "Remind me at the same time each day".
+                    if (selectedStyle?.useSpecificTime == true && currentStyle != selectedStyle) {
+                        Text(
+                            text = "This style reminds you at a set time, so it also clears " +
+                                    "the custom delays you gave specific people.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selectedStyle?.let { viewModel.applyReplyStyle(it) }
+                        showStylePicker = false
+                    },
+                    enabled = selectedStyle != null && selectedStyle != currentStyle
+                ) {
+                    Text("Use this style")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStylePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showTimePicker) {
@@ -994,7 +1164,7 @@ fun SettingsScreen(
                         showTimePicker = false
                     }
                 ) {
-                    Text("CANCEL")
+                    Text("Cancel")
                 }
             }
         ) {

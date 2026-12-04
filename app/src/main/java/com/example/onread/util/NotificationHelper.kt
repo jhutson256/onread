@@ -1,6 +1,5 @@
 package com.example.onread.util
 
-import android.R
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import com.example.onread.MainActivity
 import com.example.onread.receiver.ReminderAlarmReceiver
+import com.example.onread.R
 
 object NotificationHelper {
     const val CHANNEL_ID = "text_reminders_channel"
@@ -70,8 +70,8 @@ object NotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_dialog_email)
-            .setContentTitle("Unreplied text from $contactName")
+            .setSmallIcon(R.drawable.ic_onread_notification)
+            .setContentTitle("$contactName is waiting to hear from you")
             .setContentText(messageBody)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -125,7 +125,7 @@ object NotificationHelper {
                 snoozeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Snooze (${snoozeDurationMinutes}m)", snoozePendingIntent)
+            builder.addAction(0, "Remind me in $snoozeDurationMinutes min", snoozePendingIntent)
         }
 
         try {

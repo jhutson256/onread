@@ -3,6 +3,8 @@ package com.example.onread.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.onread.data.ReplySettings
+import com.example.onread.data.ReplyStyle
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.repository.ContactRepository
 import com.example.onread.data.repository.SettingsRepository

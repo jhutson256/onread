@@ -1,6 +1,8 @@
 package com.example.onread.data.repository
 
 import android.content.Context
+import com.example.onread.data.ReplySettings
+import com.example.onread.data.ReplyStyle
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -117,6 +119,53 @@ class SettingsRepository(private val context: Context) {
         .map { preferences ->
             preferences[PreferencesKeys.MAX_SNOOZE_COUNT] ?: 3
         }
+
+    // ===== Reply styles (setting presets) =====
+
+    /** The id of the reply style the person picked most recently, or null if never. */
+    val lastReplyStyleIdFlow: Flow<String?> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.LAST_REPLY_STYLE]
+        }
+
+    /** All the settings a reply style controls, read together (same defaults as above). */
+    val replySettingsFlow: Flow<ReplySettings> = context.dataStore.data
+        .map { preferences ->
+            ReplySettings(
+                delayMinutes = preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] ?: 30,
+                useSpecificTime = preferences[PreferencesKeys.USE_SPECIFIC_TIME] ?: false,
+                specificHour = preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] ?: 18,
+                specificMinute = preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] ?: 30,
+                snoozeEnabled = preferences[PreferencesKeys.SNOOZE_ENABLED] ?: true,
+                snoozeDurationMinutes = preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] ?: 15,
+                maxSnoozeCount = preferences[PreferencesKeys.MAX_SNOOZE_COUNT] ?: 3,
+                savedContactsOnly = preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] ?: false
+            )
+        }
+
+    /**
+     * Saves all of a reply style's settings at once.
+     * Settings the style doesn't use (like the delay in a clock-time style)
+     * are left as they are.
+     */
+    suspend fun applyReplyStyle(style: ReplyStyle) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.USE_SPECIFIC_TIME] = style.useSpecificTime
+            if (style.useSpecificTime) {
+                preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] = style.specificHour
+                preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] = style.specificMinute
+            } else {
+                preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] = style.delayMinutes
+            }
+            preferences[PreferencesKeys.SNOOZE_ENABLED] = style.snoozeEnabled
+            if (style.snoozeEnabled) {
+                preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] = style.snoozeDurationMinutes
+                preferences[PreferencesKeys.MAX_SNOOZE_COUNT] = style.maxSnoozeCount
+            }
+            preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] = style.savedContactsOnly
+            preferences[PreferencesKeys.LAST_REPLY_STYLE] = style.id
+        }
+    }
 
     suspend fun setOnboardingCompleted(enableReminders: Boolean) {
         context.dataStore.edit { preferences ->

@@ -31,7 +31,8 @@ class ReminderRepository(private val reminderDao: ReminderDao) {
 
     private val insertionMutex = Mutex()
 
-    val allReminders: Flow<List<ReminderEntity>> = reminderDao.getAllReminders()
+    val allReminders: Flow<List<ReminderEntity>> =
+        reminderDao.getAllReminders()
 
     fun getPendingReminders(): Flow<List<ReminderEntity>> {
         return reminderDao.getPendingReminders()
@@ -45,7 +46,9 @@ class ReminderRepository(private val reminderDao: ReminderDao) {
         return reminderDao.getReminderById(id)
     }
 
-    fun getRemindersByStatus(status: String): Flow<List<ReminderEntity>> {
+    fun getRemindersByStatus(
+        status: String
+    ): Flow<List<ReminderEntity>> {
         return reminderDao.getRemindersByStatus(status)
     }
 
@@ -193,42 +196,72 @@ class ReminderRepository(private val reminderDao: ReminderDao) {
 
     suspend fun insertReminder(reminder: ReminderEntity, skipDeduplication: Boolean = false): Long = insertionMutex.withLock {
         val isDuplicate = if (!skipDeduplication) {
-            MessageDeduplicator.isDuplicateMessage(reminder.phoneNumber, reminder.messageBody, reminder.timestamp)
+            MessageDeduplicator.isDuplicateMessage(
+                reminder.phoneNumber,
+                reminder.messageBody,
+                reminder.timestamp
+            )
         } else {
             false
         }
 
         val phoneSuffix = reminder.phoneNumber.takeLast(10)
         val cutoffTime = reminder.timestamp - 30_000L
+
         val isDbDuplicate = reminderDao.hasRecentPendingReminder(
             phoneNumber = reminder.phoneNumber,
             phoneSuffix = phoneSuffix,
             messageBody = reminder.messageBody,
-            cutoffTime = cutoffTime,
+            cutoffTime = cutoffTime
         )
 
         if (isDuplicate || isDbDuplicate) {
             try {
-                Log.d("ONREAD_DEDUP", "DROPPED DUPLICATE: ${reminder.phoneNumber}")
+                Log.d(
+                    "ONREAD_DEDUP",
+                    "DROPPED DUPLICATE: ${reminder.phoneNumber}"
+                )
             } catch (_: Throwable) {
             }
+
             return@withLock -1L
         }
 
         val id = reminderDao.insertReminder(reminder)
+
         try {
-            Log.d("ONREAD_CONSISTENCY", "insertReminder succeeded: id=$id, phone=${reminder.phoneNumber}, name=${reminder.contactName}, threadId=${reminder.threadId}")
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "insertReminder succeeded: " +
+                    "id=$id, " +
+                    "phone=${reminder.phoneNumber}, " +
+                    "name=${reminder.contactName}, " +
+                    "threadId=${reminder.threadId}"
+            )
         } catch (_: Throwable) {
         }
+
         return@withLock id
     }
 
-    suspend fun isDuplicateReminder(phoneNumber: String, messageBody: String, timestamp: Long): Boolean {
-        if (MessageDeduplicator.isDuplicateMessage(phoneNumber, messageBody, timestamp)) {
+    suspend fun isDuplicateReminder(
+        phoneNumber: String,
+        messageBody: String,
+        timestamp: Long
+    ): Boolean {
+        if (
+            MessageDeduplicator.isDuplicateMessage(
+                phoneNumber,
+                messageBody,
+                timestamp
+            )
+        ) {
             return true
         }
+
         val cutoffTime = timestamp - 30_000L
         val phoneSuffix = phoneNumber.takeLast(10)
+
         return reminderDao.hasRecentPendingReminder(
             phoneNumber = phoneNumber,
             phoneSuffix = phoneSuffix,
@@ -313,17 +346,36 @@ class ReminderRepository(private val reminderDao: ReminderDao) {
             if (digits1.length >= 7 && digits2.length >= 7 && (digits1.endsWith(digits2) || digits2.endsWith(digits1))) return true
             return false
         }
+        Log.d(
+            "ONREAD_CONSISTENCY",
+            "Dismissed reminder ID ${matched.id} for outgoing response; " +
+                "threadId=$threadId, phone=$phoneNumber, sourceMessageId=${matched.sourceMessageId}"
+        )
     }
 
-    suspend fun updateReminder(reminder: ReminderEntity) {
+    suspend fun updateReminder(
+        reminder: ReminderEntity
+    ) {
+        val previous = reminderDao.getReminderById(reminder.id).first()
         reminderDao.updateReminder(reminder)
+        if (previous?.status != reminder.status) {
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "Reminder ID ${reminder.id} status changed ${previous?.status} -> ${reminder.status}; " +
+                    "reason=repository update"
+            )
+        }
     }
 
-    suspend fun deleteReminder(reminder: ReminderEntity) {
+    suspend fun deleteReminder(
+        reminder: ReminderEntity
+    ) {
         reminderDao.deleteReminder(reminder)
     }
 
-    suspend fun deleteReminderById(id: Long) {
+    suspend fun deleteReminderById(
+        id: Long
+    ) {
         reminderDao.deleteReminderById(id)
     }
 

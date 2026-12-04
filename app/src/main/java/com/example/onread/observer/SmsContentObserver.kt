@@ -21,7 +21,6 @@ import com.example.onread.data.repository.ReminderRepository
 import com.example.onread.data.repository.SettingsRepository
 import com.example.onread.receiver.ReminderAlarmReceiver
 import com.example.onread.util.ContactSyncHelper
-import com.example.onread.util.MessageDeduplicator
 import com.example.onread.util.ReminderSchedulingHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -362,7 +361,6 @@ class SmsContentObserver(
         Log.d("ONREAD_CONSISTENCY", "ContentObserver onChange fired for URI: $uri, selfChange: $selfChange")
         pollLatestSms()
         pollLatestMms()
-        checkThreadUpdatesForUri(uri)
     }
 
     override fun onChange(selfChange: Boolean) {
@@ -370,7 +368,6 @@ class SmsContentObserver(
         Log.d("ONREAD_CONSISTENCY", "ContentObserver onChange fired (no URI), selfChange: $selfChange")
         pollLatestSms()
         pollLatestMms()
-        checkThreadUpdatesForUri(null)
     }
 
     private fun pollLatestSms() {
@@ -466,7 +463,7 @@ class SmsContentObserver(
 
                         val dateMs = normalizeSmsTimestamp(rawDate)
 
-                        Log.d("ONREAD_CONSISTENCY", "Detected SMS/RCS message entry: id=$id, type=$type, rawAddress='$rawAddress', threadId=$threadId, dateMs=$dateMs, body='$body'")
+                        Log.d("ONREAD_CONSISTENCY", "Detected sourceType=SMS sourceMessageId=$id, type=$type, rawAddress='$rawAddress', threadId=$threadId, dateMs=$dateMs, body='$body'")
 
                         if (!isNewMessage(dateMs, observerStartTime, id, initialMaxSmsId)) {
                             Log.d("ONREAD_CONSISTENCY", "Skipping historical SMS/RCS Message ID $id (dateMs=$dateMs, observerStartTime=$observerStartTime, initialMaxSmsId=$initialMaxSmsId)")
@@ -480,7 +477,7 @@ class SmsContentObserver(
                             continue
                         }
 
-                        Log.d("ONREAD_CONSISTENCY", "Resolved address for SMS message $id: '$resolvedAddress' (rawAddress='$rawAddress', threadId=$threadId)")
+                        Log.d("ONREAD_CONSISTENCY", "SMS sourceMessageId=$id sender before normalization='$rawAddress', after normalization='$resolvedAddress', threadId=$threadId")
 
                         when (type) {
                             Telephony.Sms.MESSAGE_TYPE_INBOX -> {
@@ -491,6 +488,8 @@ class SmsContentObserver(
                                     subject = null,
                                     timestampMs = dateMs,
                                     sourceTag = "RCS/SMS",
+                                    sourceType = "SMS",
+                                    sourceMessageId = id.toString(),
                                     savedContactsOnly = savedContactsOnly,
                                     defaultDelay = defaultDelay,
                                     defaultContactReminderEnabled = defaultContactReminderEnabled,
@@ -609,7 +608,7 @@ class SmsContentObserver(
 
                         val dateMs = normalizeMmsTimestamp(rawDate)
 
-                        Log.d("ONREAD_CONSISTENCY", "Detected MMS entry: id=$id, msgBox=$msgBox, mType=$mType, threadId=$threadId, dateMs=$dateMs")
+                        Log.d("ONREAD_CONSISTENCY", "Detected sourceType=MMS sourceMessageId=$id, msgBox=$msgBox, mType=$mType, threadId=$threadId, dateMs=$dateMs")
 
                         if (!isNewMessage(dateMs, observerStartTime, id, initialMaxMmsId)) {
                             Log.d("ONREAD_CONSISTENCY", "Skipping historical MMS Message ID $id (dateMs=$dateMs, observerStartTime=$observerStartTime, initialMaxMmsId=$initialMaxMmsId)")
@@ -627,12 +626,16 @@ class SmsContentObserver(
                                 rawSender = resolveAddress(context, null, threadId)
                                 Log.d("ONREAD_CONSISTENCY", "MMS id=$id fallback resolveAddress for threadId=$threadId: rawSender='$rawSender'")
                             }
-                            val sender = cleanMmsAddress(rawSender) ?: resolveAddress(context, rawSender, threadId)
+                            // A numeric MMS address can be a canonical-address
+                            // provider token. Always resolve it before contact
+                            // matching; otherwise group senders become duplicate
+                            // contacts keyed by the token.
+                            val sender = resolveAddress(context, rawSender, threadId)
                             if (sender == null) {
                                 Log.d("ONREAD_CONSISTENCY", "MMS sender address is null or empty for message $id. Skipping.")
                                 continue
                             }
-                            Log.d("ONREAD_CONSISTENCY", "Processing INCOMING MMS from sender $sender (id: $id, date: $dateMs, threadId: $threadId)")
+                            Log.d("ONREAD_CONSISTENCY", "MMS sourceMessageId=$id sender before normalization='$rawSender', after normalization='$sender', threadId=$threadId")
 
                             val body = extractMmsTextPart(id)
 
@@ -642,6 +645,8 @@ class SmsContentObserver(
                                 subject = subject,
                                 timestampMs = dateMs,
                                 sourceTag = "MMS",
+                                    sourceType = "MMS",
+                                    sourceMessageId = id.toString(),
                                 savedContactsOnly = savedContactsOnly,
                                 defaultDelay = defaultDelay,
                                 defaultContactReminderEnabled = defaultContactReminderEnabled,
@@ -653,7 +658,9 @@ class SmsContentObserver(
                             if (recipients.isEmpty() && threadId != null && threadId > 0) {
                                 recipients = getAddressesForThread(context, threadId)
                             }
-                            val resolvedRecipients = recipients.mapNotNull { recipient -> resolveAddress(context, recipient, threadId) }.distinct()
+                            val resolvedRecipients = recipients.mapNotNull { recipient ->
+                                resolveAddress(context, recipient, threadId)
+                            }.distinct()
                             Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING MMS (id: $id) to recipients: $resolvedRecipients")
                             for (recipient in resolvedRecipients) {
                                 processOutgoingMessage(recipient, threadId ?: 0L, dateMs)
@@ -677,6 +684,8 @@ class SmsContentObserver(
         subject: String? = null,
         timestampMs: Long,
         sourceTag: String,
+        sourceType: String,
+        sourceMessageId: String,
         savedContactsOnly: Boolean,
         defaultDelay: Int,
         defaultContactReminderEnabled: Boolean,
@@ -717,21 +726,20 @@ class SmsContentObserver(
         Log.d("ONREAD_CONSISTENCY", "Dismissed pending reminders via handleIncomingAndReplyText for recipient: $recipientAddress, threadId: $threadId")
     }
 
-    private fun checkThreadUpdatesForUri(uri: Uri?) {
-        scope.launch {
-            try {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
-                    return@launch
-                }
-                val threadId = uri?.lastPathSegment?.toLongOrNull()
-                if (threadId != null && threadId > 0) {
-                    checkOutgoingForThread(threadId)
-                } else {
-                    checkRecentOutgoingThreads()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Error checking thread updates for URI $uri", e)
-            }
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "Created newest reminder ID $reminderId for " +
+                        "${contactSetting.displayName} " +
+                        "($senderAddress), triggerTime: $triggerTime, " +
+                        "threadId: $threadId"
+            )
+
+        } else {
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "Could not create reminder for $senderAddress"
+            )
+            return
         }
     }
 

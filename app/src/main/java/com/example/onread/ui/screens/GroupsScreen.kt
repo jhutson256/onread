@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.onread.data.entity.ContactSettingEntity
+import com.example.onread.ui.components.InfoButton
 import com.example.onread.data.entity.GroupEntity
 import com.example.onread.ui.components.DaysOfWeekSelector
 import com.example.onread.ui.viewmodel.GroupsViewModel
@@ -42,7 +44,7 @@ fun GroupsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreateDialog = true }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add Group")
+                Icon(Icons.Rounded.Add, contentDescription = "Start a group")
             }
         }
     ) { innerPadding ->
@@ -60,9 +62,14 @@ fun GroupsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Contact Groups",
+                    text = "Your groups",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
+                )
+                InfoButton(
+                    title = "Groups",
+                    description = "Everyone in a group shares the same reminder settings. " +
+                            "A group's settings replace the person's own settings."
                 )
             }
 
@@ -82,13 +89,13 @@ fun GroupsScreen(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "No contact groups created",
+                            text = "No groups yet",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(onClick = { showCreateDialog = true }) {
-                            Text("Create Group")
+                            Text("Start a group")
                         }
                     }
                 }
@@ -181,14 +188,14 @@ fun GroupItemCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$memberCount contacts assigned",
+                    text = if (memberCount == 1) "1 person" else "$memberCount people",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 val scheduleText = if (group.useSpecificTime) {
                     val formattedTime = String.format(LocalLocale.current.platformLocale, "%02d:%02d", group.specificHour, group.specificMinute)
-                    "Schedule: Specific Time ($formattedTime)"
+                    "Reminds you at $formattedTime"
                 } else {
                     val delay = group.customDelayMinutes ?: defaultDelayMinutes
                     val delayFormatted = when {
@@ -196,8 +203,8 @@ fun GroupItemCard(
                         delay % 60 == 0 -> "${delay / 60} hours"
                         else -> "${delay / 60} hr ${delay % 60} min"
                     }
-                    val delayType = if (group.customDelayMinutes != null) "Custom" else "Default"
-                    "Delay: $delayFormatted ($delayType)"
+                    val delayType = if (group.customDelayMinutes != null) "group timing" else "your default"
+                    "Reminds you after $delayFormatted ($delayType)"
                 }
                 Text(
                     text = scheduleText,
@@ -208,10 +215,10 @@ fun GroupItemCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = onManageMembers, modifier = Modifier.padding(end = 8.dp)) {
-                    Text("Members")
+                    Text("Who's in it")
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete Group", tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete group", tint = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -296,8 +303,8 @@ fun GroupEditDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (group == null) "Create Group"
-                else "Edit Group"
+                if (group == null) "Start a group"
+                else "Edit group"
             )
         },
         text = {
@@ -307,7 +314,7 @@ fun GroupEditDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Group Name") },
+                    label = { Text("Group name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -319,7 +326,7 @@ fun GroupEditDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Enable Reminders")
+                    Text("Remind me to reply")
 
                     Switch(
                         checked = isEnabled,
@@ -336,7 +343,7 @@ fun GroupEditDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Use Specific Clock Time")
+                    Text("Remind me at a set time")
 
                     Switch(
                         checked = useSpecificTime,
@@ -356,7 +363,7 @@ fun GroupEditDialog(
                     ) {
                         Column {
                             Text(
-                                text = "Trigger Time",
+                                text = "Remind me at",
                                 style = MaterialTheme.typography.bodyMedium
                             )
 
@@ -402,7 +409,7 @@ fun GroupEditDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Custom Delay")
+                        Text("Remind me after")
 
                         Switch(
                             checked = useCustomDelay,
@@ -614,7 +621,7 @@ fun GroupEditDialog(
                         showTimePicker = false
                     }
                 ) {
-                    Text("CANCEL")
+                    Text("Cancel")
                 }
             }
         ) {
@@ -709,34 +716,81 @@ fun GroupMembersDialog(
     onDismiss: () -> Unit,
     onToggleContact: (String, Boolean) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val normalizedSearchQuery = searchQuery.trim()
+    val filteredContacts = remember(contacts, normalizedSearchQuery) {
+        if (normalizedSearchQuery.isEmpty()) {
+            contacts
+        } else {
+            contacts.filter { contact ->
+                contact.displayName.contains(normalizedSearchQuery, ignoreCase = true) ||
+                        contact.phoneNumber.contains(normalizedSearchQuery, ignoreCase = true)
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Members of ${group.name}") },
+        title = { Text("Who's in ${group.name}") },
         text = {
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .heightIn(min = 100.dp, max = 400.dp)
             ) {
-                items(contacts, key = { it.contactId }) { contact ->
-                    val isInGroup = contact.groupId == group.id
-                    Row(
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    placeholder = { Text("Search by name or phone") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null)
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium
+                )
+
+                if (filteredContacts.isEmpty()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleContact(contact.contactId, !isInGroup) }
-                            .padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = contact.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text(text = contact.phoneNumber, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Checkbox(
-                            checked = isInGroup,
-                            onCheckedChange = { checked -> onToggleContact(contact.contactId, checked) }
+                        Text(
+                            text = if (contacts.isEmpty()) "No contacts available" else "No contacts found.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(filteredContacts, key = { it.contactId }) { contact ->
+                            val isInGroup = contact.groupId == group.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onToggleContact(contact.contactId, !isInGroup) }
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(text = contact.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                    Text(text = contact.phoneNumber, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Checkbox(
+                                    checked = isInGroup,
+                                    onCheckedChange = { checked -> onToggleContact(contact.contactId, checked) }
+                                )
+                            }
+                        }
                     }
                 }
             }

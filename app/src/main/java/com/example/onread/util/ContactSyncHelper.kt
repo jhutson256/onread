@@ -33,7 +33,7 @@ object ContactSyncHelper {
 
         withContext(Dispatchers.IO) {
             try {
-                val existingSettings = contactDao.getAllContactSettings().first().associateBy { it.contactId }
+                val existingSettings = contactDao.getAllContactSettings().first()
                 val cursor = context.contentResolver.query(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                     arrayOf(
@@ -58,9 +58,15 @@ object ContactSyncHelper {
 
                         if (contactId.isNotEmpty() && phoneNumber.isNotEmpty()) {
                             val normalizedNumber = phoneNumber.replace(Regex("[^0-9+]"), "")
-                            val existing = existingSettings[contactId]
+                            val existing = existingSettings.firstOrNull { setting ->
+                                phoneNumbersMatch(setting.phoneNumber, normalizedNumber)
+                            } ?: existingSettings.firstOrNull { it.contactId == contactId }
                             val entity = ContactSettingEntity(
-                                contactId = contactId,
+                                // Keep the existing Room identity when this
+                                // number was auto-created before contact sync.
+                                // This prevents a group message from creating a
+                                // second setting for the same person.
+                                contactId = existing?.contactId ?: contactId,
                                 phoneNumber = normalizedNumber,
                                 displayName = displayName,
                                 isReminderEnabled = existing?.isReminderEnabled ?: defaultEnabled,
@@ -71,6 +77,11 @@ object ContactSyncHelper {
                                 isSavedContact = true
                             )
                             contactDao.insertContactSetting(entity)
+                            Log.d(
+                                TAG,
+                                "Synced contact number=$normalizedNumber using ContactSettingEntity " +
+                                    "${entity.contactId} (existing=${existing != null})"
+                            )
                         }
                     }
                 }
@@ -108,5 +119,14 @@ object ContactSyncHelper {
             Log.e(TAG, "Exception checking if contact is saved", e)
             false
         }
+    }
+
+    private fun phoneNumbersMatch(first: String, second: String): Boolean {
+        val firstDigits = first.filter { it.isDigit() }
+        val secondDigits = second.filter { it.isDigit() }
+        if (firstDigits.isEmpty() || secondDigits.isEmpty()) return first == second
+        if (firstDigits == secondDigits) return true
+        return firstDigits.length >= 10 && secondDigits.length >= 10 &&
+            firstDigits.takeLast(10) == secondDigits.takeLast(10)
     }
 }

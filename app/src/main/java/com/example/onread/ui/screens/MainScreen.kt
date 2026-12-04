@@ -51,12 +51,12 @@ fun MainScreen(
     if (hasSeenOnboarding == false || isReplayingTutorial) {
         OnboardingScreen(
             isFirstRun = !isReplayingTutorial,
-            onFinish = { enableAllContacts ->
+            onFinish = { enableAllContacts, replyStyle ->
                 if (isReplayingTutorial) {
                     // Replay: just close it. Don't touch contact settings.
                     isReplayingTutorial = false
                 } else {
-                    viewModel.setOnboardingCompleted(enableAllContacts)
+                    viewModel.setOnboardingCompleted(enableAllContacts, replyStyle)
                 }
             }
         )
@@ -103,8 +103,8 @@ fun MainScreen(
                             backStack.add(DashboardRoute)
                         }
                     },
-                    icon = { Icon(Icons.Rounded.NotificationsActive, contentDescription = "Reminders") },
-                    label = { Text("Reminders") }
+                    icon = { Icon(Icons.Rounded.NotificationsActive, contentDescription = null) },
+                    label = { Text("To Reply") }
                 )
                 NavigationBarItem(
                     selected = currentKey is ContactsRoute,
@@ -114,8 +114,8 @@ fun MainScreen(
                             backStack.add(ContactsRoute)
                         }
                     },
-                    icon = { Icon(Icons.Rounded.ContactPhone, contentDescription = "Contacts") },
-                    label = { Text("Contacts") }
+                    icon = { Icon(Icons.Rounded.ContactPhone, contentDescription = null) },
+                    label = { Text("People") }
                 )
                 NavigationBarItem(
                     selected = currentKey is GroupsRoute,
@@ -125,7 +125,7 @@ fun MainScreen(
                             backStack.add(GroupsRoute)
                         }
                     },
-                    icon = { Icon(Icons.Rounded.Group, contentDescription = "Groups") },
+                    icon = { Icon(Icons.Rounded.Group, contentDescription = null) },
                     label = { Text("Groups") }
                 )
                 NavigationBarItem(
@@ -136,7 +136,7 @@ fun MainScreen(
                             backStack.add(SettingsRoute)
                         }
                     },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                     label = { Text("Settings") }
                 )
             }

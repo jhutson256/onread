@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.onread.data.entity.ContactSettingEntity
+import com.example.onread.ui.components.InfoButton
 import com.example.onread.data.entity.GroupEntity
 import com.example.onread.ui.components.DaysOfWeekSelector
 import com.example.onread.ui.viewmodel.ContactsViewModel
@@ -88,7 +89,7 @@ fun ContactsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Contacts & Rules",
+                    text = "Your people",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -105,7 +106,7 @@ fun ContactsScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Sync,
-                        contentDescription = "Sync Contacts",
+                        contentDescription = "Refresh contacts",
                         modifier = Modifier.graphicsLayer {
                             rotationZ = rotation.value
                         }
@@ -124,7 +125,7 @@ fun ContactsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Contacts Permission Required",
+                            text = "Let Onread see your contacts",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             fontWeight = FontWeight.Bold
@@ -133,7 +134,7 @@ fun ContactsScreen(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "Grant permission to import and configure reminders for your device contacts.",
+                            text = "Onread needs access to your contacts so you can choose who to get reminders for.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -145,7 +146,7 @@ fun ContactsScreen(
                                 contactsPermissionState.launchPermissionRequest()
                             }
                         ) {
-                            Text("Grant Permission")
+                            Text("Allow access")
                         }
                     }
                 }
@@ -157,7 +158,7 @@ fun ContactsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
-                placeholder = { Text("Search contacts...") },
+                placeholder = { Text("Find someone…") },
                 leadingIcon = {
                     Icon(
                         Icons.Rounded.Search,
@@ -188,7 +189,7 @@ fun ContactsScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Text(
-                            text = "No contacts imported",
+                            text = "No one here yet",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -204,7 +205,7 @@ fun ContactsScreen(
                                 }
                             }
                         ) {
-                            Text("Import Contacts")
+                            Text("Bring in my contacts")
                         }
                     }
                 }
@@ -272,7 +273,7 @@ fun ContactItemCard(
         contact.customDelayMinutes ?: defaultDelayMinutes
 
     val delayType =
-        if (contact.customDelayMinutes != null) "Custom" else "Default"
+        if (contact.customDelayMinutes != null) "their own timing" else "your default"
 
     Card(
         modifier = Modifier
@@ -318,7 +319,7 @@ fun ContactItemCard(
 
                 val scheduleText =
                     if (contact.useSpecificTime) {
-                        "Specific Time: ${
+                        "Reminds you at ${
                             String.format(
                                 LocalLocale.current.platformLocale,
                                 "%02d:%02d",
@@ -340,7 +341,7 @@ fun ContactItemCard(
                                 } min"
                         }
 
-                        "Delay: $delayFormatted ($delayType)"
+                        "Reminds you after $delayFormatted ($delayType)"
                     }
 
                 Text(
@@ -442,15 +443,15 @@ fun ContactSettingDialog(
         else defaultDelayMinutes
 
     val delayType = when {
-        useSpecificTime -> "Specific Time"
-        useCustomDelay -> "Custom"
-        else -> "Default"
+        useSpecificTime -> "At a set time each day"
+        useCustomDelay -> "Their own timing"
+        else -> "Your default timing"
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Configure ${contact.displayName}")
+            Text("Reminders for ${contact.displayName}")
         },
         text = {
             Column(
@@ -469,7 +470,7 @@ fun ContactSettingDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Enable Reminders")
+                    Text("Remind me to reply")
 
                     Switch(
                         checked = isEnabled,
@@ -499,7 +500,7 @@ fun ContactSettingDialog(
                     ) {
                         val groupName =
                             groups.find { it.id == selectedGroupId }?.name
-                                ?: "None (No Group)"
+                                ?: "No group"
 
                         Text("Group: $groupName")
                     }
@@ -512,7 +513,7 @@ fun ContactSettingDialog(
                     ) {
                         DropdownMenuItem(
                             text = {
-                                Text("None (No Group)")
+                                Text("No group")
                             },
                             onClick = {
                                 selectedGroupId = null
@@ -541,7 +542,7 @@ fun ContactSettingDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Use Specific Clock Time")
+                    Text("Remind me at a set time")
 
                     Switch(
                         checked = useSpecificTime,
@@ -561,7 +562,7 @@ fun ContactSettingDialog(
                     ) {
                         Column {
                             Text(
-                                text = "Trigger Time",
+                                text = "Remind me at",
                                 style = MaterialTheme.typography.bodyMedium
                             )
 
@@ -607,7 +608,7 @@ fun ContactSettingDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Custom Delay")
+                        Text("Remind me after")
 
                         Switch(
                             checked = useCustomDelay,
@@ -754,22 +755,29 @@ fun ContactSettingDialog(
                     Column(
                         modifier = Modifier.padding(12.dp)
                     ) {
-                        Text(
-                            text = "Effective Reminder Settings",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "What will happen",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            InfoButton(
+                                title = "What will happen",
+                                description = "This is when Onread will actually remind you about this person, " +
+                                        "after combining their settings, their group, and your defaults."
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(2.dp))
 
                         Text(
-                            text = "Delay Type: $delayType",
+                            text = delayType,
                             style = MaterialTheme.typography.bodyMedium
                         )
 
                         if (!useSpecificTime) {
                             Text(
-                                text = "Applied Reminder Time: ${
+                                text = "Reminds you after ${
                                     when {
                                         effectiveMinutes < 60 ->
                                             "$effectiveMinutes minutes"
@@ -789,7 +797,7 @@ fun ContactSettingDialog(
                             )
                         } else {
                             Text(
-                                text = "Target Time: ${
+                                text = "Reminds you at ${
                                     String.format(
                                         LocalLocale.current.platformLocale,
                                         "%02d:%02d",

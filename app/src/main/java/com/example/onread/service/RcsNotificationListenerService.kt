@@ -25,7 +25,6 @@ import com.example.onread.data.repository.ReminderRepository
 import com.example.onread.data.repository.SettingsRepository
 import com.example.onread.receiver.ReminderAlarmReceiver
 import com.example.onread.util.ContactSyncHelper
-import com.example.onread.util.MessageDeduplicator
 import com.example.onread.util.ReminderSchedulingHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -138,7 +137,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         serviceScope.launch {
             try {
-                processRcsNotification(rawTitle, text, subject, postTime)
+                processRcsNotification(rawTitle, text, subject, postTime, "${sbn.key}:$postTime")
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing RCS notification from $packageName", e)
             }
@@ -149,7 +148,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
         rawTitle: String,
         messageText: String?,
         subject: String?,
-        postTime: Long
+        postTime: Long,
+        sourceMessageId: String
     ) {
         val database = AppDatabase.getDatabase(applicationContext)
         val reminderRepository = ReminderRepository(database.reminderDao())
