@@ -44,6 +44,34 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val specificTimeMinute: StateFlow<Int> = settingsRepository.specificTimeMinuteFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 30)
 
+    // ===== Reminder hours (only remind me between...) =====
+    val useReminderHours: StateFlow<Boolean> = settingsRepository.useReminderHoursFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val reminderHoursStartHour: StateFlow<Int> = settingsRepository.reminderHoursStartHourFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 9)
+
+    val reminderHoursStartMinute: StateFlow<Int> = settingsRepository.reminderHoursStartMinuteFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val reminderHoursEndHour: StateFlow<Int> = settingsRepository.reminderHoursEndHourFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 21)
+
+    val reminderHoursEndMinute: StateFlow<Int> = settingsRepository.reminderHoursEndMinuteFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    fun updateUseReminderHours(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.updateUseReminderHours(enabled) }
+    }
+
+    fun updateReminderHoursStart(hour: Int, minute: Int) {
+        viewModelScope.launch { settingsRepository.updateReminderHoursStart(hour, minute) }
+    }
+
+    fun updateReminderHoursEnd(hour: Int, minute: Int) {
+        viewModelScope.launch { settingsRepository.updateReminderHoursEnd(hour, minute) }
+    }
+
     // ===== Reply styles (setting presets) =====
     val replySettings: StateFlow<ReplySettings?> = settingsRepository.replySettingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)

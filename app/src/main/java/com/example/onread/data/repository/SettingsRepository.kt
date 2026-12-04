@@ -28,6 +28,11 @@ class SettingsRepository(private val context: Context) {
         val SNOOZE_DURATION_MINUTES = intPreferencesKey("default_snooze_duration_minutes")
         val MAX_SNOOZE_COUNT = intPreferencesKey("max_snooze_count")
         val LAST_REPLY_STYLE = stringPreferencesKey("last_reply_style")
+        val USE_REMINDER_HOURS = booleanPreferencesKey("use_reminder_hours")
+        val REMINDER_HOURS_START_HOUR = intPreferencesKey("reminder_hours_start_hour")
+        val REMINDER_HOURS_START_MINUTE = intPreferencesKey("reminder_hours_start_minute")
+        val REMINDER_HOURS_END_HOUR = intPreferencesKey("reminder_hours_end_hour")
+        val REMINDER_HOURS_END_MINUTE = intPreferencesKey("reminder_hours_end_minute")
     }
 
     val colorThemeFlow: Flow<String> = context.dataStore.data
@@ -83,6 +88,54 @@ class SettingsRepository(private val context: Context) {
         .map { preferences ->
             preferences[PreferencesKeys.MAX_SNOOZE_COUNT] ?: 3
         }
+
+    // ===== Reminder hours (only remind me between...) =====
+    // Off by default. Default hours: 9:00 AM to 9:00 PM.
+
+    val useReminderHoursFlow: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.USE_REMINDER_HOURS] ?: false
+        }
+
+    val reminderHoursStartHourFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.REMINDER_HOURS_START_HOUR] ?: 9
+        }
+
+    val reminderHoursStartMinuteFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.REMINDER_HOURS_START_MINUTE] ?: 0
+        }
+
+    val reminderHoursEndHourFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.REMINDER_HOURS_END_HOUR] ?: 21
+        }
+
+    val reminderHoursEndMinuteFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.REMINDER_HOURS_END_MINUTE] ?: 0
+        }
+
+    suspend fun updateUseReminderHours(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.USE_REMINDER_HOURS] = enabled
+        }
+    }
+
+    suspend fun updateReminderHoursStart(hour: Int, minute: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMINDER_HOURS_START_HOUR] = hour
+            preferences[PreferencesKeys.REMINDER_HOURS_START_MINUTE] = minute
+        }
+    }
+
+    suspend fun updateReminderHoursEnd(hour: Int, minute: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMINDER_HOURS_END_HOUR] = hour
+            preferences[PreferencesKeys.REMINDER_HOURS_END_MINUTE] = minute
+        }
+    }
 
     // ===== Reply styles (setting presets) =====
 
