@@ -66,10 +66,16 @@ class ReminderRepository(
 
         val pendingReminders = reminderDao.getPendingRemindersList()
         val matchingReminders = pendingReminders.filter { oldReminder ->
-            val sameConversation = reminder.threadId <= 0L ||
-                oldReminder.threadId <= 0L ||
-                oldReminder.threadId == reminder.threadId
-            sameConversation && isPhoneNumberMatch(oldReminder.phoneNumber, reminder.phoneNumber)
+            // A provider thread ID is the conversation identity.  In a group
+            // thread the sender changes from message to message, so requiring
+            // the phone number here leaves stale reminders behind.
+            if (reminder.threadId > 0L) {
+                oldReminder.threadId == reminder.threadId ||
+                    (oldReminder.threadId <= 0L &&
+                        isPhoneNumberMatch(oldReminder.phoneNumber, reminder.phoneNumber))
+            } else {
+                isPhoneNumberMatch(oldReminder.phoneNumber, reminder.phoneNumber)
+            }
         }
 
         Log.d(
@@ -289,6 +295,45 @@ class ReminderRepository(
                     "phone=$phoneNumber, threadId=$threadId"
             )
         }
+    }
+
+    /**
+     * Dismiss only the incoming message answered by one outgoing message.
+     * The provider's message ID is not a foreign key on outgoing rows, so the
+     * closest preceding pending incoming row is the stable lifecycle record.
+     * A thread ID is authoritative for group chats; phone matching is used for
+     * one-to-one conversations without a usable thread ID.
+     */
+    suspend fun dismissPendingReminderForResponse(
+        context: Context,
+        phoneNumber: String,
+        threadId: Long,
+        responseTimestamp: Long
+    ) {
+        val pending = reminderDao.getPendingRemindersList()
+        val candidates = pending.filter { reminder ->
+            val sameConversation = if (threadId > 0L) {
+                reminder.threadId == threadId ||
+                    (reminder.threadId <= 0L &&
+                        isPhoneNumberMatch(reminder.phoneNumber, phoneNumber))
+            } else {
+                isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+            }
+            sameConversation && reminder.timestamp <= responseTimestamp
+        }
+        val matched = candidates.maxByOrNull { it.timestamp } ?: return
+
+        reminderDao.updateReminder(matched.copy(status = "DISMISSED"))
+        NotificationHelper.cancelReminderAlarm(context, matched.id)
+        try {
+            NotificationManagerCompat.from(context).cancel(matched.id.toInt())
+        } catch (_: Exception) {
+        }
+        Log.d(
+            "ONREAD_CONSISTENCY",
+            "Dismissed reminder ID ${matched.id} for outgoing response; " +
+                "threadId=$threadId, phone=$phoneNumber, sourceMessageId=${matched.sourceMessageId}"
+        )
     }
 
     suspend fun updateReminder(
