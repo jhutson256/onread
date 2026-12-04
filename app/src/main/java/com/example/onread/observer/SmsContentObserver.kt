@@ -370,6 +370,7 @@ class SmsContentObserver(
         Log.d("ONREAD_CONSISTENCY", "ContentObserver onChange fired for URI: $uri, selfChange: $selfChange")
         pollLatestSms()
         pollLatestMms()
+        checkThreadUpdatesForUri(uri)
     }
 
     override fun onChange(selfChange: Boolean) {
@@ -377,6 +378,7 @@ class SmsContentObserver(
         Log.d("ONREAD_CONSISTENCY", "ContentObserver onChange fired (no URI), selfChange: $selfChange")
         pollLatestSms()
         pollLatestMms()
+        checkThreadUpdatesForUri(null)
     }
 
     private fun pollLatestSms() {
@@ -842,6 +844,103 @@ class SmsContentObserver(
             responseTimestamp = timestampMs
         )
         Log.d("ONREAD_CONSISTENCY", "Processed outgoing response: rawRecipient='$recipientAddress', resolvedRecipient='$normalized', threadId=$threadId")
+    }
+
+    /**
+     * Some messaging providers update a conversation/thread URI without
+     * producing a row that is visible to the incremental SMS-ID poll. The
+     * pre-existing response path explicitly checked those updates; keep that
+     * detection while using the current exact reminder matcher.
+     */
+    private fun checkThreadUpdatesForUri(uri: Uri?) {
+        scope.launch {
+            try {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+                    return@launch
+                }
+                val threadId = uri?.lastPathSegment?.toLongOrNull()
+                if (threadId != null && threadId > 0L) {
+                    checkOutgoingForThread(threadId)
+                } else {
+                    checkRecentOutgoingThreads()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error checking thread updates for URI $uri", e)
+            }
+        }
+    }
+
+    private suspend fun checkOutgoingForThread(threadId: Long) {
+        try {
+            val smsUri = Uri.parse("content://sms")
+            var outgoingTimestamp = System.currentTimeMillis()
+            var isOutgoing = false
+            context.contentResolver.query(
+                smsUri,
+                arrayOf(Telephony.Sms.TYPE, Telephony.Sms.DATE),
+                "thread_id = ?",
+                arrayOf(threadId.toString()),
+                "date DESC LIMIT 1"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val typeIndex = cursor.getColumnIndex(Telephony.Sms.TYPE)
+                    val dateIndex = cursor.getColumnIndex(Telephony.Sms.DATE)
+                    val type = if (typeIndex != -1) cursor.getInt(typeIndex) else -1
+                    val rawDate = if (dateIndex != -1) cursor.getLong(dateIndex) else 0L
+                    outgoingTimestamp = normalizeSmsTimestamp(rawDate)
+                    isOutgoing = type == Telephony.Sms.MESSAGE_TYPE_SENT ||
+                        type == Telephony.Sms.MESSAGE_TYPE_OUTBOX
+                }
+            }
+
+            if (isOutgoing) {
+                val addresses = getAddressesForThread(context, threadId)
+                if (addresses.isEmpty()) {
+                    processOutgoingMessage("thread:$threadId", threadId, outgoingTimestamp)
+                } else {
+                    for (address in addresses) {
+                        processOutgoingMessage(address, threadId, outgoingTimestamp)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error checking outgoing for threadId $threadId", e)
+        }
+    }
+
+    private suspend fun checkRecentOutgoingThreads() {
+        try {
+            val cutoffTime = System.currentTimeMillis() - 30_000L
+            context.contentResolver.query(
+                Uri.parse("content://sms"),
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.THREAD_ID, Telephony.Sms.DATE),
+                "type IN (?, ?) AND date >= ?",
+                arrayOf(
+                    Telephony.Sms.MESSAGE_TYPE_SENT.toString(),
+                    Telephony.Sms.MESSAGE_TYPE_OUTBOX.toString(),
+                    cutoffTime.toString()
+                ),
+                "date DESC LIMIT 5"
+            )?.use { cursor ->
+                val addressIndex = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val threadIdIndex = cursor.getColumnIndex(Telephony.Sms.THREAD_ID)
+                val dateIndex = cursor.getColumnIndex(Telephony.Sms.DATE)
+                while (cursor.moveToNext()) {
+                    val rawAddress = if (addressIndex != -1) cursor.getString(addressIndex) else null
+                    val threadId = if (threadIdIndex != -1) cursor.getLong(threadIdIndex) else 0L
+                    val rawDate = if (dateIndex != -1) cursor.getLong(dateIndex) else 0L
+                    val timestamp = normalizeSmsTimestamp(rawDate)
+                    val resolved = resolveAddress(context, rawAddress, threadId)
+                    processOutgoingMessage(
+                        resolved ?: "thread:$threadId",
+                        threadId,
+                        timestamp
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error checking recent outgoing threads", e)
+        }
     }
 
     private fun contactAddressesMatch(first: String, second: String): Boolean {
