@@ -32,17 +32,23 @@ interface ContactDao {
     @Query("UPDATE contact_settings SET groupId = NULL WHERE groupId = :groupId")
     suspend fun removeGroupFromContacts(groupId: String)
 
-    @Query("UPDATE contact_settings SET isReminderEnabled = :isReminderEnabled, customDelayMinutes = :customDelayMinutes, useSpecificTime = :useSpecificTime, specificHour = :specificHour, specificMinute = :specificMinute WHERE groupId = :groupId")
+    @Query("UPDATE contact_settings SET isReminderEnabled = :isReminderEnabled, customDelayMinutes = :customDelayMinutes, useSpecificTime = :useSpecificTime, specificHour = :specificHour, specificMinute = :specificMinute, useTimeframe = :useTimeframe, timeframeStartHour = :timeframeStartHour, timeframeStartMinute = :timeframeStartMinute, timeframeEndHour = :timeframeEndHour, timeframeEndMinute = :timeframeEndMinute, activeDaysOfWeek = :activeDaysOfWeek WHERE groupId = :groupId")
     suspend fun updateContactsForGroup(
         groupId: String,
         isReminderEnabled: Boolean,
         customDelayMinutes: Int?,
         useSpecificTime: Boolean,
         specificHour: Int,
-        specificMinute: Int
+        specificMinute: Int,
+        useTimeframe: Boolean = false,
+        timeframeStartHour: Int = 9,
+        timeframeStartMinute: Int = 0,
+        timeframeEndHour: Int = 21,
+        timeframeEndMinute: Int = 0,
+        activeDaysOfWeek: String = "MON,TUE,WED,THU,FRI,SAT,SUN"
     )
 
-    @Query("UPDATE contact_settings SET groupId = :groupId, isReminderEnabled = :isReminderEnabled, customDelayMinutes = :customDelayMinutes, useSpecificTime = :useSpecificTime, specificHour = :specificHour, specificMinute = :specificMinute WHERE contactId = :contactId")
+    @Query("UPDATE contact_settings SET groupId = :groupId, isReminderEnabled = :isReminderEnabled, customDelayMinutes = :customDelayMinutes, useSpecificTime = :useSpecificTime, specificHour = :specificHour, specificMinute = :specificMinute, useTimeframe = :useTimeframe, timeframeStartHour = :timeframeStartHour, timeframeStartMinute = :timeframeStartMinute, timeframeEndHour = :timeframeEndHour, timeframeEndMinute = :timeframeEndMinute, activeDaysOfWeek = :activeDaysOfWeek WHERE contactId = :contactId")
     suspend fun assignContactToGroupWithSettings(
         contactId: String,
         groupId: String?,
@@ -50,7 +56,13 @@ interface ContactDao {
         customDelayMinutes: Int?,
         useSpecificTime: Boolean,
         specificHour: Int,
-        specificMinute: Int
+        specificMinute: Int,
+        useTimeframe: Boolean = false,
+        timeframeStartHour: Int = 9,
+        timeframeStartMinute: Int = 0,
+        timeframeEndHour: Int = 21,
+        timeframeEndMinute: Int = 0,
+        activeDaysOfWeek: String = "MON,TUE,WED,THU,FRI,SAT,SUN"
     )
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

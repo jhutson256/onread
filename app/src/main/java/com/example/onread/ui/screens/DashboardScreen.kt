@@ -17,6 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.onread.data.entity.ReminderEntity
 import com.example.onread.ui.viewmodel.DashboardViewModel
@@ -28,6 +31,22 @@ import java.util.*
 fun DashboardScreen(
     viewModel: DashboardViewModel = viewModel()
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.checkOutgoingResponses()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.checkOutgoingResponses()
+    }
     val reminders by viewModel.reminders.collectAsState()
     var selectedFilter by remember { mutableStateOf("PENDING") }
     val filteredReminders = remember(reminders, selectedFilter) {

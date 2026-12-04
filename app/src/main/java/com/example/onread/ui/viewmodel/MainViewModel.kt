@@ -12,7 +12,6 @@ import com.example.onread.data.repository.SettingsRepository
 import com.example.onread.util.ContactSyncHelper
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -90,10 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissReminder(reminderId: Long) {
         viewModelScope.launch {
-            val reminder = reminderRepository.getReminderById(reminderId).first()
-            if (reminder != null) {
-                reminderRepository.updateReminder(reminder.copy(status = "DISMISSED"))
-            }
+            reminderRepository.dismissReminder(reminderId, getApplication())
         }
     }
 

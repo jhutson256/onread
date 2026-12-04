@@ -54,6 +54,9 @@ interface ReminderDao {
     @Update
     suspend fun updateReminder(reminder: ReminderEntity)
 
+    @Query("UPDATE reminders SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
     @Delete
     suspend fun deleteReminder(reminder: ReminderEntity)
 
@@ -71,4 +74,7 @@ interface ReminderDao {
           AND phoneNumber LIKE '%' || :phoneSuffix
     """)
     suspend fun dismissRemindersForPhoneSuffix(phoneSuffix: String)
+
+    @Query("UPDATE reminders SET status = 'DISMISSED' WHERE id IN (:ids) AND status = 'PENDING'")
+    suspend fun dismissRemindersByIds(ids: List<Long>)
 }

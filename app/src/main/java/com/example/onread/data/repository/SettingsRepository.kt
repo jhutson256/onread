@@ -25,6 +25,12 @@ class SettingsRepository(private val context: Context) {
         val SNOOZE_ENABLED = booleanPreferencesKey("snooze_enabled")
         val SNOOZE_DURATION_MINUTES = intPreferencesKey("default_snooze_duration_minutes")
         val MAX_SNOOZE_COUNT = intPreferencesKey("max_snooze_count")
+        val USE_TIMEFRAME = booleanPreferencesKey("use_timeframe")
+        val TIMEFRAME_START_HOUR = intPreferencesKey("timeframe_start_hour")
+        val TIMEFRAME_START_MINUTE = intPreferencesKey("timeframe_start_minute")
+        val TIMEFRAME_END_HOUR = intPreferencesKey("timeframe_end_hour")
+        val TIMEFRAME_END_MINUTE = intPreferencesKey("timeframe_end_minute")
+        val ACTIVE_DAYS_OF_WEEK = stringPreferencesKey("active_days_of_week")
     }
 
     val colorThemeFlow: Flow<String> = context.dataStore.data
@@ -56,6 +62,37 @@ class SettingsRepository(private val context: Context) {
         .map { preferences ->
             preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] ?: 30
         }
+
+    val useTimeframeFlow: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.USE_TIMEFRAME] ?: false
+        }
+
+    val timeframeStartHourFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.TIMEFRAME_START_HOUR] ?: 9
+        }
+
+    val timeframeStartMinuteFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.TIMEFRAME_START_MINUTE] ?: 0
+        }
+
+    val timeframeEndHourFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.TIMEFRAME_END_HOUR] ?: 21
+        }
+
+    val timeframeEndMinuteFlow: Flow<Int> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.TIMEFRAME_END_MINUTE] ?: 0
+        }
+
+    val activeDaysOfWeekFlow: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.ACTIVE_DAYS_OF_WEEK] ?: "MON,TUE,WED,THU,FRI,SAT,SUN"
+        }
+
     val hasSeenOnboarding: Flow<Boolean> = context.dataStore.data
         .map { preferences ->
             preferences[PreferencesKeys.HAS_SEEN_ONBOARDING] ?: false
@@ -118,6 +155,33 @@ class SettingsRepository(private val context: Context) {
             preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] = minute
         }
     }
+
+    suspend fun updateUseTimeframe(useTimeframe: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.USE_TIMEFRAME] = useTimeframe
+        }
+    }
+
+    suspend fun updateTimeframeStart(hour: Int, minute: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TIMEFRAME_START_HOUR] = hour
+            preferences[PreferencesKeys.TIMEFRAME_START_MINUTE] = minute
+        }
+    }
+
+    suspend fun updateTimeframeEnd(hour: Int, minute: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TIMEFRAME_END_HOUR] = hour
+            preferences[PreferencesKeys.TIMEFRAME_END_MINUTE] = minute
+        }
+    }
+
+    suspend fun updateActiveDaysOfWeek(daysStr: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ACTIVE_DAYS_OF_WEEK] = daysStr
+        }
+    }
+
     suspend fun updateDefaultContactReminderEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.DEFAULT_CONTACT_REMINDER_ENABLED] = enabled

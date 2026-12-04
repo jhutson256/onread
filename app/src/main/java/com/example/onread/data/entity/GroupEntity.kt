@@ -12,5 +12,11 @@ data class GroupEntity(
     val customDelayMinutes: Int? = null,
     val useSpecificTime: Boolean = false,
     val specificHour: Int = 9,
-    val specificMinute: Int = 0
+    val specificMinute: Int = 0,
+    val useTimeframe: Boolean = false,
+    val timeframeStartHour: Int = 9,
+    val timeframeStartMinute: Int = 0,
+    val timeframeEndHour: Int = 21,
+    val timeframeEndMinute: Int = 0,
+    val activeDaysOfWeek: String = "MON,TUE,WED,THU,FRI,SAT,SUN"
 )

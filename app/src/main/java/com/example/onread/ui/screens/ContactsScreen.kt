@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.onread.data.entity.ContactSettingEntity
 import com.example.onread.data.entity.GroupEntity
+import com.example.onread.ui.components.DaysOfWeekSelector
 import com.example.onread.ui.viewmodel.ContactsViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -386,6 +387,30 @@ fun ContactSettingDialog(
         mutableIntStateOf(contact.specificMinute)
     }
 
+    var useTimeframe by remember {
+        mutableStateOf(contact.useTimeframe)
+    }
+
+    var timeframeStartHour by remember {
+        mutableIntStateOf(contact.timeframeStartHour)
+    }
+
+    var timeframeStartMinute by remember {
+        mutableIntStateOf(contact.timeframeStartMinute)
+    }
+
+    var timeframeEndHour by remember {
+        mutableIntStateOf(contact.timeframeEndHour)
+    }
+
+    var timeframeEndMinute by remember {
+        mutableIntStateOf(contact.timeframeEndMinute)
+    }
+
+    var activeDaysOfWeek by remember {
+        mutableStateOf(contact.activeDaysOfWeek)
+    }
+
     var useCustomDelay by remember {
         mutableStateOf(contact.customDelayMinutes != null)
     }
@@ -401,6 +426,14 @@ fun ContactSettingDialog(
     }
 
     var showTimePicker by remember {
+        mutableStateOf(false)
+    }
+
+    var showStartTimePicker by remember {
+        mutableStateOf(false)
+    }
+
+    var showEndTimePicker by remember {
         mutableStateOf(false)
     }
 
@@ -637,6 +670,80 @@ fun ContactSettingDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Use Custom Timeframe & Days")
+
+                    Switch(
+                        checked = useTimeframe,
+                        onCheckedChange = {
+                            useTimeframe = it
+                        }
+                    )
+                }
+
+                if (useTimeframe) {
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Start Time", style = MaterialTheme.typography.bodySmall)
+                            val startDisplay = if (timeframeStartHour == 0) 12 else if (timeframeStartHour > 12) timeframeStartHour - 12 else timeframeStartHour
+                            val startAmPm = if (timeframeStartHour >= 12) "PM" else "AM"
+                            Text(
+                                String.format(LocalLocale.current.platformLocale, "%d:%02d %s", startDisplay, timeframeStartMinute, startAmPm),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        OutlinedButton(onClick = { showStartTimePicker = true }) {
+                            Text("Start Time")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("End Time", style = MaterialTheme.typography.bodySmall)
+                            val endDisplay = if (timeframeEndHour == 0) 12 else if (timeframeEndHour > 12) timeframeEndHour - 12 else timeframeEndHour
+                            val endAmPm = if (timeframeEndHour >= 12) "PM" else "AM"
+                            Text(
+                                String.format(LocalLocale.current.platformLocale, "%d:%02d %s", endDisplay, timeframeEndMinute, endAmPm),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        OutlinedButton(onClick = { showEndTimePicker = true }) {
+                            Text("End Time")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text("Active Days", style = MaterialTheme.typography.labelMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                DaysOfWeekSelector(
+                    activeDaysStr = activeDaysOfWeek,
+                    onActiveDaysChanged = { activeDaysOfWeek = it }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor =
@@ -714,7 +821,13 @@ fun ContactSettingDialog(
                                     delayMinutes.toInt()
                                 } else {
                                     null
-                                }
+                                },
+                            useTimeframe = useTimeframe,
+                            timeframeStartHour = timeframeStartHour,
+                            timeframeStartMinute = timeframeStartMinute,
+                            timeframeEndHour = timeframeEndHour,
+                            timeframeEndMinute = timeframeEndMinute,
+                            activeDaysOfWeek = activeDaysOfWeek
                         )
                     )
                 }
@@ -773,6 +886,72 @@ fun ContactSettingDialog(
 
                     timeSelectorSelectedContentColor =
                         MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        }
+    }
+
+    if (showStartTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = timeframeStartHour,
+            initialMinute = timeframeStartMinute,
+            is24Hour = false
+        )
+
+        TimePickerDialog(
+            onDismissRequest = { showStartTimePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        timeframeStartHour = timePickerState.hour
+                        timeframeStartMinute = timePickerState.minute
+                        showStartTimePicker = false
+                    }
+                ) { Text("OK") }
+            },
+            title = { Text("Select Start Time") }
+        ) {
+            TimePicker(
+                state = timePickerState,
+                colors = TimePickerDefaults.colors(
+                    selectorColor = MaterialTheme.colorScheme.primary,
+                    periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                    periodSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                    timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                    timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        }
+    }
+
+    if (showEndTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = timeframeEndHour,
+            initialMinute = timeframeEndMinute,
+            is24Hour = false
+        )
+
+        TimePickerDialog(
+            onDismissRequest = { showEndTimePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        timeframeEndHour = timePickerState.hour
+                        timeframeEndMinute = timePickerState.minute
+                        showEndTimePicker = false
+                    }
+                ) { Text("OK") }
+            },
+            title = { Text("Select End Time") }
+        ) {
+            TimePicker(
+                state = timePickerState,
+                colors = TimePickerDefaults.colors(
+                    selectorColor = MaterialTheme.colorScheme.primary,
+                    periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                    periodSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                    timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                    timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
         }

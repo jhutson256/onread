@@ -7,10 +7,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.onread.data.database.AppDatabase
+import com.example.onread.data.repository.ReminderRepository
 import com.example.onread.ui.screens.MainScreen
 import com.example.onread.ui.theme.OnreadTheme
 import com.example.onread.ui.viewmodel.SettingsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,6 +28,15 @@ class MainActivity : ComponentActivity() {
             OnreadTheme(themeSetting = colorTheme) {
                 MainScreen(initialIntent = intent)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val database = AppDatabase.getDatabase(this)
+        val repository = ReminderRepository(database.reminderDao())
+        lifecycleScope.launch(Dispatchers.IO) {
+            repository.checkAndDismissOutgoingResponses(this@MainActivity)
         }
     }
 

@@ -67,7 +67,13 @@ class GroupsViewModel(application: Application) : AndroidViewModel(application) 
                             customDelayMinutes = group.customDelayMinutes,
                             useSpecificTime = group.useSpecificTime,
                             specificHour = group.specificHour,
-                            specificMinute = group.specificMinute
+                            specificMinute = group.specificMinute,
+                            useTimeframe = group.useTimeframe,
+                            timeframeStartHour = group.timeframeStartHour,
+                            timeframeStartMinute = group.timeframeStartMinute,
+                            timeframeEndHour = group.timeframeEndHour,
+                            timeframeEndMinute = group.timeframeEndMinute,
+                            activeDaysOfWeek = group.activeDaysOfWeek
                         )
                     } else {
                         database.contactDao().assignContactToGroupWithSettings(
@@ -77,7 +83,13 @@ class GroupsViewModel(application: Application) : AndroidViewModel(application) 
                             customDelayMinutes = contact.customDelayMinutes,
                             useSpecificTime = contact.useSpecificTime,
                             specificHour = contact.specificHour,
-                            specificMinute = contact.specificMinute
+                            specificMinute = contact.specificMinute,
+                            useTimeframe = contact.useTimeframe,
+                            timeframeStartHour = contact.timeframeStartHour,
+                            timeframeStartMinute = contact.timeframeStartMinute,
+                            timeframeEndHour = contact.timeframeEndHour,
+                            timeframeEndMinute = contact.timeframeEndMinute,
+                            activeDaysOfWeek = contact.activeDaysOfWeek
                         )
                     }
                 } else {
@@ -88,7 +100,13 @@ class GroupsViewModel(application: Application) : AndroidViewModel(application) 
                         customDelayMinutes = contact.customDelayMinutes,
                         useSpecificTime = contact.useSpecificTime,
                         specificHour = contact.specificHour,
-                        specificMinute = contact.specificMinute
+                        specificMinute = contact.specificMinute,
+                        useTimeframe = contact.useTimeframe,
+                        timeframeStartHour = contact.timeframeStartHour,
+                        timeframeStartMinute = contact.timeframeStartMinute,
+                        timeframeEndHour = contact.timeframeEndHour,
+                        timeframeEndMinute = contact.timeframeEndMinute,
+                        activeDaysOfWeek = contact.activeDaysOfWeek
                     )
                 }
             }

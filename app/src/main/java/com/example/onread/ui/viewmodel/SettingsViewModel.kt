@@ -42,6 +42,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val specificTimeMinute: StateFlow<Int> = settingsRepository.specificTimeMinuteFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 30)
 
+    val useTimeframe: StateFlow<Boolean> = settingsRepository.useTimeframeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val timeframeStartHour: StateFlow<Int> = settingsRepository.timeframeStartHourFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 9)
+
+    val timeframeStartMinute: StateFlow<Int> = settingsRepository.timeframeStartMinuteFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val timeframeEndHour: StateFlow<Int> = settingsRepository.timeframeEndHourFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 21)
+
+    val timeframeEndMinute: StateFlow<Int> = settingsRepository.timeframeEndMinuteFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val activeDaysOfWeek: StateFlow<String> = settingsRepository.activeDaysOfWeekFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "MON,TUE,WED,THU,FRI,SAT,SUN")
+
     fun updateColorTheme(theme: String) {
         viewModelScope.launch {
             settingsRepository.updateColorTheme(theme)
@@ -90,6 +108,30 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun updateSpecificTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             settingsRepository.updateSpecificTime(hour, minute)
+        }
+    }
+
+    fun updateUseTimeframe(useTimeframe: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateUseTimeframe(useTimeframe)
+        }
+    }
+
+    fun updateTimeframeStart(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepository.updateTimeframeStart(hour, minute)
+        }
+    }
+
+    fun updateTimeframeEnd(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepository.updateTimeframeEnd(hour, minute)
+        }
+    }
+
+    fun updateActiveDaysOfWeek(daysStr: String) {
+        viewModelScope.launch {
+            settingsRepository.updateActiveDaysOfWeek(daysStr)
         }
     }
 }

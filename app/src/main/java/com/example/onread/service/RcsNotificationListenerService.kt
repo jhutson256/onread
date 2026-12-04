@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.entity.ContactSettingEntity
 import com.example.onread.data.entity.ReminderEntity
+import com.example.onread.data.repository.MessageDirection
 import com.example.onread.data.repository.ReminderRepository
 import com.example.onread.data.repository.SettingsRepository
 import com.example.onread.receiver.ReminderAlarmReceiver
@@ -44,50 +45,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn == null) return
-
-        val packageName = sbn.packageName ?: return
-        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
-
-        if (!isMessagingApp(packageName, defaultSmsPackage)) {
-            return
-        }
-
-        val notification = sbn.notification ?: return
-        val (rawTitle, _) = extractTitleAndText(notification)
-        if (rawTitle.isNullOrBlank()) return
-
-        serviceScope.launch {
-            try {
-                val database = AppDatabase.getDatabase(applicationContext)
-                val contactDao = database.contactDao()
-                val settingsRepository = SettingsRepository(applicationContext)
-
-                val savedContactsOnly = settingsRepository.savedContactsOnlyFlow.first()
-                val defaultContactReminderEnabled = settingsRepository.defaultContactReminderEnabled.first()
-                val allContacts = contactDao.getAllContactSettings().first()
-
-                val cleanedTitle = rawTitle.replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "").trim()
-
-                val contactSetting = resolveContactSetting(
-                    context = applicationContext,
-                    rawTitle = cleanedTitle.ifEmpty { rawTitle },
-                    allContacts = allContacts,
-                    savedContactsOnly = savedContactsOnly,
-                    defaultContactReminderEnabled = defaultContactReminderEnabled
-                )
-
-                val numberToDismiss = contactSetting?.phoneNumber ?: cleanedTitle.ifEmpty { rawTitle }
-                val reminderRepository = ReminderRepository(database.reminderDao())
-                reminderRepository.dismissPendingRemindersForNumber(applicationContext, numberToDismiss)
-                if (contactSetting != null && contactSetting.phoneNumber != rawTitle) {
-                    reminderRepository.dismissPendingRemindersForNumber(applicationContext, rawTitle)
-                }
-                Log.d(TAG, "onNotificationRemoved: Dismissed pending reminders for '$numberToDismiss' from $packageName")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error handling onNotificationRemoved for $packageName", e)
-            }
-        }
+        // Swiping away an incoming messaging notification has zero effect on pending reminders.
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -117,7 +75,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         if (isOutgoingNotification(notification, rawTitle, text)) {
             Log.d(TAG, "Detected outgoing inline reply / sent notification from $packageName. Title: '$rawTitle'")
-            val cleanedTitle = (rawTitle ?: "").replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "").trim()
+            val recipientInfo = extractRecipientFromOutgoingNotification(notification, rawTitle, text)
+            val cleanedTitle = (recipientInfo ?: "").replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "").trim()
             if (cleanedTitle.isNotEmpty()) {
                 serviceScope.launch {
                     try {
@@ -138,11 +97,30 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
                         val recipientNumber = contactSetting?.phoneNumber ?: cleanedTitle
                         val reminderRepository = ReminderRepository(database.reminderDao())
-                        reminderRepository.dismissPendingRemindersForNumber(applicationContext, recipientNumber)
+                        val nowMs = System.currentTimeMillis()
+                        reminderRepository.handleIncomingAndReplyText(
+                            senderOrThreadId = recipientNumber,
+                            direction = MessageDirection.OUTGOING_REPLY,
+                            timestamp = nowMs,
+                            context = applicationContext
+                        )
                         if (contactSetting != null && contactSetting.phoneNumber != cleanedTitle) {
-                            reminderRepository.dismissPendingRemindersForNumber(applicationContext, cleanedTitle)
+                            reminderRepository.handleIncomingAndReplyText(
+                                senderOrThreadId = cleanedTitle,
+                                direction = MessageDirection.OUTGOING_REPLY,
+                                timestamp = nowMs,
+                                context = applicationContext
+                            )
                         }
-                        Log.d(TAG, "Dismissed pending reminders for recipient: '$recipientNumber' (rawTitle='$rawTitle')")
+                        if (contactSetting != null && contactSetting.displayName.isNotBlank()) {
+                            reminderRepository.handleIncomingAndReplyText(
+                                senderOrThreadId = contactSetting.displayName,
+                                direction = MessageDirection.OUTGOING_REPLY,
+                                timestamp = nowMs,
+                                context = applicationContext
+                            )
+                        }
+                        Log.d(TAG, "Dismissed pending reminders via handleIncomingAndReplyText for recipient: '$recipientNumber' (cleanedTitle='$cleanedTitle')")
                     } catch (e: Exception) {
                         Log.e(TAG, "Error dismissing pending reminders for outgoing notification from $packageName", e)
                     }
@@ -173,63 +151,9 @@ class RcsNotificationListenerService : NotificationListenerService() {
         subject: String?,
         postTime: Long
     ) {
-        if (MessageDeduplicator.isDuplicateMessage(rawTitle, messageText, subject, postTime)) {
-            Log.d(TAG, "Skipping duplicate RCS notification for '$rawTitle'")
-            return
-        }
-
         val database = AppDatabase.getDatabase(applicationContext)
-        val contactDao = database.contactDao()
-        val reminderDao = database.reminderDao()
-        val groupDao = database.groupDao()
-        val settingsRepository = SettingsRepository(applicationContext)
+        val reminderRepository = ReminderRepository(database.reminderDao())
 
-        val savedContactsOnly = settingsRepository.savedContactsOnlyFlow.first()
-        val defaultDelay = settingsRepository.defaultDelayMinutesFlow.first()
-        val defaultContactReminderEnabled = settingsRepository.defaultContactReminderEnabled.first()
-
-        val allContacts = contactDao.getAllContactSettings().first()
-
-        val contactSetting = resolveContactSetting(
-            context = applicationContext,
-            rawTitle = rawTitle,
-            allContacts = allContacts,
-            savedContactsOnly = savedContactsOnly,
-            defaultContactReminderEnabled = defaultContactReminderEnabled
-        )
-
-        if (contactSetting == null) {
-            Log.d(TAG, "Skipping notification for '$rawTitle': Could not resolve contact or rejected by savedContactsOnly")
-            return
-        }
-
-        if (MessageDeduplicator.isDuplicateMessage(contactSetting.phoneNumber, messageText, subject, postTime)) {
-            Log.d(TAG, "Skipping duplicate RCS notification for resolved phone '${contactSetting.phoneNumber}'")
-            return
-        }
-
-        val groups = groupDao.getAllGroups().first()
-        val group = groups.find { it.id == contactSetting.groupId }
-
-        val resolved = ReminderSchedulingHelper.resolveSettings(
-            contact = contactSetting,
-            group = group,
-            defaultDelayMinutes = defaultDelay,
-            timestampMs = postTime
-        )
-
-        if (!resolved.isReminderEnabled) {
-            Log.d(TAG, "Skipping notification for '${contactSetting.displayName}': Reminders disabled for contact or group")
-            return
-        }
-
-        // Save/insert contact if not already saved in Room DB
-        if (allContacts.none { it.contactId == contactSetting.contactId }) {
-            contactDao.insertContactSetting(contactSetting)
-            Log.d(TAG, "Inserted new ContactSettingEntity for '${contactSetting.displayName}' (${contactSetting.phoneNumber})")
-        }
-
-        val triggerTime = resolved.triggerTime
         val finalMessageText = if (!messageText.isNullOrBlank()) {
             messageText
         } else if (!subject.isNullOrBlank()) {
@@ -238,25 +162,13 @@ class RcsNotificationListenerService : NotificationListenerService() {
             "[RCS message]"
         }
 
-        val reminder = ReminderEntity(
-            phoneNumber = contactSetting.phoneNumber,
-            contactName = contactSetting.displayName,
-            messageBody = finalMessageText,
+        reminderRepository.handleIncomingAndReplyText(
+            senderOrThreadId = rawTitle,
+            direction = MessageDirection.INCOMING,
             timestamp = postTime,
-            triggerTime = triggerTime,
-            status = "PENDING"
+            context = applicationContext,
+            messageBody = finalMessageText
         )
-
-        val reminderRepository = ReminderRepository(reminderDao)
-        val reminderId = reminderRepository.insertReminder(reminder, skipDeduplication = true)
-        if (reminderId <= 0L) {
-            Log.d(TAG, "Skipping duplicate notification reminder for ${contactSetting.displayName} (duplicate in DB)")
-            return
-        }
-
-        Log.d(TAG, "Inserted ReminderEntity ID $reminderId for RCS notification from ${contactSetting.displayName}")
-
-        scheduleReminderAlarm(applicationContext, reminderId, triggerTime)
     }
 
     companion object {
@@ -355,6 +267,37 @@ class RcsNotificationListenerService : NotificationListenerService() {
             }
 
             return false
+        }
+
+        fun extractRecipientFromOutgoingNotification(notification: Notification, rawTitle: String?, text: String?): String? {
+            val extras = notification.extras
+            val conversationTitle = extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+            if (!conversationTitle.isNullOrBlank() && !conversationTitle.equals("You", ignoreCase = true) && !conversationTitle.equals("Me", ignoreCase = true)) {
+                return conversationTitle
+            }
+
+            val title = rawTitle?.trim()
+            if (!title.isNullOrBlank() && !title.equals("You", ignoreCase = true) && !title.equals("Me", ignoreCase = true) && !title.equals("Messages", ignoreCase = true)) {
+                val cleaned = title.replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "").trim()
+                if (cleaned.isNotEmpty()) return cleaned
+            }
+
+            val cleanText = text?.trim()
+            if (!cleanText.isNullOrBlank()) {
+                if (cleanText.startsWith("To: ", ignoreCase = true) || cleanText.startsWith("To ", ignoreCase = true)) {
+                    val cleaned = cleanText.replace(Regex("^(To:|To)\\s*", RegexOption.IGNORE_CASE), "").trim()
+                    if (cleaned.isNotEmpty()) return cleaned
+                }
+            }
+
+            val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim()
+            if (!subText.isNullOrBlank() && !subText.equals("You", ignoreCase = true)) {
+                return subText
+            }
+
+            if (!conversationTitle.isNullOrBlank()) return conversationTitle
+            if (!title.isNullOrBlank() && !title.equals("You", ignoreCase = true) && !title.equals("Me", ignoreCase = true)) return title
+            return null
         }
 
         fun isOutgoingNotification(notification: Notification, rawTitle: String?, text: String?): Boolean {

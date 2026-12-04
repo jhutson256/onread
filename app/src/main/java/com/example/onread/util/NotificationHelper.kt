@@ -12,11 +12,13 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import com.example.onread.MainActivity
 import com.example.onread.receiver.ReminderAlarmReceiver
 
 object NotificationHelper {
     const val CHANNEL_ID = "text_reminders_channel"
+    const val KEY_TEXT_REPLY = "key_text_reply"
     private const val CHANNEL_NAME = "Text Reminders"
     private const val CHANNEL_DESCRIPTION = "Reminders to reply to text messages"
     private const val TAG = "NotificationHelper"
@@ -75,6 +77,32 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
+        val remoteInput = RemoteInput.Builder(KEY_TEXT_REPLY)
+            .setLabel("Reply")
+            .build()
+
+        val replyIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_REPLY_REMINDER
+            putExtra("EXTRA_REMINDER_ID", reminderId)
+            putExtra("EXTRA_PHONE_NUMBER", phoneNumber)
+            putExtra("EXTRA_THREAD_ID", threadId)
+        }
+
+        val replyPendingIntent = PendingIntent.getBroadcast(
+            context,
+            (reminderId + 300000).toInt(),
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+
+        val replyAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_menu_send,
+            "Reply",
+            replyPendingIntent
+        ).addRemoteInput(remoteInput).build()
+
+        builder.addAction(replyAction)
+
         if (phoneNumber.isNotBlank() || threadId > 0L) {
             val chatIntent = getMessagingAppIntent(phoneNumber, threadId)
             val chatPendingIntent = PendingIntent.getActivity(
@@ -83,7 +111,7 @@ object NotificationHelper {
                 chatIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Open Chat", chatPendingIntent)
+            builder.addAction(0, "Text Back", chatPendingIntent)
         }
 
         if (snoozeEnabled && currentSnoozeCount < maxSnoozeCount) {

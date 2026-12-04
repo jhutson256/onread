@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.entity.ContactSettingEntity
 import com.example.onread.data.entity.ReminderEntity
+import com.example.onread.data.repository.MessageDirection
 import com.example.onread.data.repository.ReminderRepository
 import com.example.onread.data.repository.SettingsRepository
 import com.example.onread.receiver.ReminderAlarmReceiver
@@ -499,7 +500,7 @@ class SmsContentObserver(
                             }
                             Telephony.Sms.MESSAGE_TYPE_SENT, Telephony.Sms.MESSAGE_TYPE_OUTBOX -> {
                                 Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING SMS/RCS to $resolvedAddress (id: $id)")
-                                processOutgoingMessage(resolvedAddress)
+                                processOutgoingMessage(resolvedAddress, threadId ?: 0L, dateMs)
                             }
                             else -> {
                                 Log.d("ONREAD_CONSISTENCY", "Unhandled SMS/RCS type $type for message $id")
@@ -655,7 +656,7 @@ class SmsContentObserver(
                             val resolvedRecipients = recipients.mapNotNull { recipient -> resolveAddress(context, recipient, threadId) }.distinct()
                             Log.d("ONREAD_CONSISTENCY", "Processing OUTGOING MMS (id: $id) to recipients: $resolvedRecipients")
                             for (recipient in resolvedRecipients) {
-                                processOutgoingMessage(recipient)
+                                processOutgoingMessage(recipient, threadId ?: 0L, dateMs)
                             }
                         } else {
                             Log.d("ONREAD_CONSISTENCY", "Unhandled MMS msg_box $msgBox, m_type $mType for message $id")
@@ -682,97 +683,38 @@ class SmsContentObserver(
         mutableContactSettings: MutableList<ContactSettingEntity>,
         threadId: Long = 0L
     ) {
-        if (MessageDeduplicator.isDuplicateMessage(senderAddress, body, subject, timestampMs)) {
-            Log.d("ONREAD_CONSISTENCY", "Skipping duplicate incoming $sourceTag from $senderAddress (MessageDeduplicator)")
-            return
-        }
-
-        val reminderDao = database.reminderDao()
-        val contactDao = database.contactDao()
-        val groupDao = database.groupDao()
-
-        val isSaved = ContactSyncHelper.isContactSaved(context, senderAddress)
-        if (!shouldProcessSms(savedContactsOnly, isSaved)) {
-            Log.d("ONREAD_CONSISTENCY", "Skipping incoming $sourceTag from $senderAddress: savedContactsOnly is true and contact is not saved in contacts.")
-            return
-        }
-
-        val normalizedAddress = senderAddress.replace(Regex("[^0-9+]"), "")
-        val inputDigits = senderAddress.replace(Regex("[^0-9]"), "")
-
-        var contactSetting = mutableContactSettings.find { setting ->
-            val settingDigits = setting.phoneNumber.replace(Regex("[^0-9]"), "")
-            (settingDigits == inputDigits) ||
-                (inputDigits.length >= 10 && settingDigits.length >= 10 && inputDigits.takeLast(10) == settingDigits.takeLast(10)) ||
-                (inputDigits.isNotEmpty() && settingDigits.isNotEmpty() && (inputDigits.endsWith(settingDigits) || settingDigits.endsWith(inputDigits)))
-        }
-
-        if (contactSetting == null) {
-            val contactId = "${sourceTag.lowercase().replace('/', '_')}_${System.currentTimeMillis()}_${normalizedAddress.takeLast(6)}"
-            val displayName = getContactName(context, senderAddress)
-            contactSetting = ContactSettingEntity(
-                contactId = contactId,
-                phoneNumber = normalizedAddress.ifEmpty { senderAddress },
-                displayName = displayName,
-                isReminderEnabled = defaultContactReminderEnabled,
-                customDelayMinutes = null,
-                isSavedContact = isSaved
-            )
-            contactDao.insertContactSetting(contactSetting)
-            mutableContactSettings.add(contactSetting)
-            Log.d("ONREAD_CONSISTENCY", "Auto-inserted default ContactSettingEntity for sender $senderAddress ($displayName, isSavedContact=$isSaved)")
-        }
-
-        val groups = groupDao.getAllGroups().first()
-        val group = groups.find { it.id == contactSetting.groupId }
-
-        val resolved = ReminderSchedulingHelper.resolveSettings(
-            contact = contactSetting,
-            group = group,
-            defaultDelayMinutes = defaultDelay,
-            timestampMs = timestampMs
-        )
-
-        if (!resolved.isReminderEnabled) {
-            Log.d("ONREAD_CONSISTENCY", "Skipping incoming $sourceTag from $senderAddress: reminders disabled for contact ${contactSetting.displayName} or group")
-            return
-        }
-
-        val triggerTime = resolved.triggerTime
+        val reminderRepository = ReminderRepository(database.reminderDao())
         val messageText = determineMmsBody(body, subject)
-
-        val reminder = ReminderEntity(
-            phoneNumber = senderAddress,
-            contactName = contactSetting.displayName,
-            messageBody = messageText,
+        reminderRepository.handleIncomingAndReplyText(
+            senderOrThreadId = senderAddress,
+            direction = MessageDirection.INCOMING,
             timestamp = timestampMs,
-            triggerTime = triggerTime,
-            status = "PENDING",
-            threadId = threadId
+            context = context,
+            messageBody = messageText
         )
-        val reminderRepository = ReminderRepository(reminderDao)
-        val reminderId = reminderRepository.insertReminder(reminder, skipDeduplication = true)
-        if (reminderId <= 0L) {
-            Log.d("ONREAD_CONSISTENCY", "Skipping duplicate incoming $sourceTag from $senderAddress (exact phone+body within 30s window in DB)")
-            return
-        }
-        Log.d("ONREAD_CONSISTENCY", "Inserted ReminderEntity ID $reminderId for ${contactSetting.displayName} ($senderAddress), triggerTime: $triggerTime, threadId: $threadId")
-
-        scheduleReminderAlarm(context, reminderId, triggerTime)
     }
 
-    private suspend fun processOutgoingMessage(recipientAddress: String) {
+    private suspend fun processOutgoingMessage(
+        recipientAddress: String,
+        threadId: Long = 0L,
+        replyTimestamp: Long = System.currentTimeMillis()
+    ) {
         val reminderRepository = ReminderRepository(database.reminderDao())
-        val cleanDigits = recipientAddress.filter { it.isDigit() }
-        val normalized = recipientAddress.replace(Regex("[^0-9+]"), "").ifEmpty { recipientAddress }
-        reminderRepository.dismissPendingRemindersForNumber(context, normalized)
-        if (cleanDigits.isNotEmpty() && cleanDigits != normalized) {
-            reminderRepository.dismissPendingRemindersForNumber(context, cleanDigits)
+        reminderRepository.handleIncomingAndReplyText(
+            senderOrThreadId = recipientAddress,
+            direction = MessageDirection.OUTGOING_REPLY,
+            timestamp = replyTimestamp,
+            context = context
+        )
+        if (threadId > 0L) {
+            reminderRepository.handleIncomingAndReplyText(
+                senderOrThreadId = threadId.toString(),
+                direction = MessageDirection.OUTGOING_REPLY,
+                timestamp = replyTimestamp,
+                context = context
+            )
         }
-        if (recipientAddress != normalized && recipientAddress != cleanDigits) {
-            reminderRepository.dismissPendingRemindersForNumber(context, recipientAddress)
-        }
-        Log.d("ONREAD_CONSISTENCY", "Dismissed pending reminders and cancelled alarms for recipient: $recipientAddress")
+        Log.d("ONREAD_CONSISTENCY", "Dismissed pending reminders via handleIncomingAndReplyText for recipient: $recipientAddress, threadId: $threadId")
     }
 
     private fun checkThreadUpdatesForUri(uri: Uri?) {
@@ -818,7 +760,7 @@ class SmsContentObserver(
             if (isOutgoing) {
                 val addresses = getAddressesForThread(context, threadId)
                 for (address in addresses) {
-                    processOutgoingMessage(address)
+                    processOutgoingMessage(address, threadId = threadId)
                 }
             }
         } catch (e: Exception) {
@@ -848,7 +790,7 @@ class SmsContentObserver(
                     val threadId = if (threadIdIndex != -1) cursor.getLong(threadIdIndex) else null
                     val resolved = resolveAddress(context, rawAddr, threadId)
                     if (!resolved.isNullOrBlank()) {
-                        processOutgoingMessage(resolved)
+                        processOutgoingMessage(resolved, threadId = threadId ?: 0L)
                     }
                 }
             }

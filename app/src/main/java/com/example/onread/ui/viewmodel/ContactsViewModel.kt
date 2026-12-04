@@ -73,7 +73,13 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                         customDelayMinutes = group.customDelayMinutes,
                         useSpecificTime = group.useSpecificTime,
                         specificHour = group.specificHour,
-                        specificMinute = group.specificMinute
+                        specificMinute = group.specificMinute,
+                        useTimeframe = group.useTimeframe,
+                        timeframeStartHour = group.timeframeStartHour,
+                        timeframeStartMinute = group.timeframeStartMinute,
+                        timeframeEndHour = group.timeframeEndHour,
+                        timeframeEndMinute = group.timeframeEndMinute,
+                        activeDaysOfWeek = group.activeDaysOfWeek
                     )
                     return@launch
                 }

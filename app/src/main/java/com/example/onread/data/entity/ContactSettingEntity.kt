@@ -17,5 +17,11 @@ data class ContactSettingEntity(
     val groupId: String? = null,
     val customDelayUpdatedAt: Long = 0L,
     val groupAssignedAt: Long = 0L,
-    val isSavedContact: Boolean = true
+    val isSavedContact: Boolean = true,
+    val useTimeframe: Boolean = false,
+    val timeframeStartHour: Int = 9,
+    val timeframeStartMinute: Int = 0,
+    val timeframeEndHour: Int = 21,
+    val timeframeEndMinute: Int = 0,
+    val activeDaysOfWeek: String = "MON,TUE,WED,THU,FRI,SAT,SUN"
 )

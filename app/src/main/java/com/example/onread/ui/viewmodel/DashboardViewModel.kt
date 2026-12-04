@@ -6,9 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.entity.ReminderEntity
 import com.example.onread.data.repository.ReminderRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -16,6 +16,20 @@ import kotlinx.coroutines.launch
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application)
     private val reminderRepository = ReminderRepository(database.reminderDao())
+
+    init {
+        checkOutgoingResponses()
+    }
+
+    fun checkOutgoingResponses() {
+        viewModelScope.launch(Dispatchers.IO) {
+            reminderRepository.checkAndDismissOutgoingResponses(getApplication())
+        }
+    }
+
+    fun refresh() {
+        checkOutgoingResponses()
+    }
 
     val reminders: StateFlow<List<ReminderEntity>> = reminderRepository.allReminders
         .map { list -> list.sortedByDescending { it.timestamp } }
@@ -31,10 +45,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissReminder(reminderId: Long) {
         viewModelScope.launch {
-            val reminder = reminderRepository.getReminderById(reminderId).first()
-            if (reminder != null) {
-                reminderRepository.updateReminder(reminder.copy(status = "DISMISSED"))
-            }
+            reminderRepository.dismissReminder(reminderId, getApplication())
         }
     }
 
