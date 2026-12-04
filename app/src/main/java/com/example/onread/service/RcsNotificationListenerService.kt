@@ -85,7 +85,16 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         if (isOutgoingNotification(notification, rawTitle, text)) {
             Log.d(TAG, "Detected outgoing inline reply / sent notification from $packageName. Title: '$rawTitle'")
-            val cleanedTitle = (rawTitle ?: "").replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "").trim()
+            val conversationTitle = notification.extras
+                ?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+                ?.toString()
+                ?.trim()
+            val responseConversation = conversationTitle
+                ?.takeUnless { it.isBlank() || it.equals("You", ignoreCase = true) || it.equals("Me", ignoreCase = true) }
+                ?: rawTitle
+            val cleanedTitle = (responseConversation ?: "")
+                .replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "")
+                .trim()
             if (cleanedTitle.isNotEmpty()) {
                 serviceScope.launch {
                     try {
@@ -106,11 +115,13 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
                         val recipientNumber = contactSetting?.phoneNumber ?: cleanedTitle
                         val reminderRepository = ReminderRepository(database.reminderDao())
-                        reminderRepository.dismissPendingRemindersForNumber(applicationContext, recipientNumber)
-                        if (contactSetting != null && contactSetting.phoneNumber != cleanedTitle) {
-                            reminderRepository.dismissPendingRemindersForNumber(applicationContext, cleanedTitle)
-                        }
-                        Log.d(TAG, "Dismissed pending reminders for recipient: '$recipientNumber' (rawTitle='$rawTitle')")
+                        reminderRepository.dismissPendingReminderForResponse(
+                            context = applicationContext,
+                            phoneNumber = recipientNumber,
+                            threadId = 0L,
+                            responseTimestamp = System.currentTimeMillis()
+                        )
+                        Log.d(TAG, "Matched one pending reminder for response recipient='$recipientNumber', rawTitle='$rawTitle', conversationTitle='$conversationTitle'")
                     } catch (e: Exception) {
                         Log.e(TAG, "Error dismissing pending reminders for outgoing notification from $packageName", e)
                     }
@@ -128,7 +139,14 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         serviceScope.launch {
             try {
-                processRcsNotification(rawTitle, text, subject, postTime, "${sbn.key}:$postTime")
+                processRcsNotification(
+                    rawTitle,
+                    text,
+                    subject,
+                    postTime,
+                    "${sbn.key}:$postTime",
+                    isGroupNotification(notification, rawTitle)
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing RCS notification from $packageName", e)
             }
@@ -140,7 +158,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
         messageText: String?,
         subject: String?,
         postTime: Long,
-        sourceMessageId: String
+        sourceMessageId: String,
+        isGroupChat: Boolean
     ) {
         val database = AppDatabase.getDatabase(applicationContext)
         val contactDao = database.contactDao()
@@ -148,7 +167,9 @@ class RcsNotificationListenerService : NotificationListenerService() {
         val groupDao = database.groupDao()
         val settingsRepository = SettingsRepository(applicationContext)
 
-        val savedContactsOnly = settingsRepository.savedContactsOnlyFlow.first()
+        // A group conversation title is not an address-book contact.  It must
+        // still enter the same reminder pipeline when saved-only mode is on.
+        val savedContactsOnly = settingsRepository.savedContactsOnlyFlow.first() && !isGroupChat
         val defaultDelay = settingsRepository.defaultDelayMinutesFlow.first()
         val defaultContactReminderEnabled = settingsRepository.defaultContactReminderEnabled.first()
 
@@ -183,9 +204,11 @@ class RcsNotificationListenerService : NotificationListenerService() {
         }
 
         // Save/insert contact if not already saved in Room DB
-        if (allContacts.none { it.contactId == contactSetting.contactId }) {
+        if (!isGroupChat && allContacts.none { it.contactId == contactSetting.contactId }) {
             contactDao.insertContactSetting(contactSetting)
             Log.d(TAG, "Inserted new ContactSettingEntity for '${contactSetting.displayName}' (${contactSetting.phoneNumber})")
+        } else if (isGroupChat) {
+            Log.d(TAG, "Processing group RCS conversation '${contactSetting.displayName}' without creating a participant contact")
         }
 
         val triggerTime = resolved.triggerTime
@@ -298,6 +321,23 @@ class RcsNotificationListenerService : NotificationListenerService() {
             return Pair(title?.trim(), text?.trim())
         }
 
+        fun isGroupNotification(notification: Notification, rawTitle: String?): Boolean {
+            val extras = notification.extras ?: return false
+            val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return false
+            val senders = messages.mapNotNull { item ->
+                (item as? Bundle)?.getCharSequence("sender")?.toString()?.trim()
+            }.filter { it.isNotBlank() && !it.equals("You", ignoreCase = true) && !it.equals("Me", ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+            val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+            val group = senders.size > 1 || (!conversationTitle.isNullOrBlank() &&
+                    !rawTitle.isNullOrBlank() &&
+                    !conversationTitle.equals(rawTitle.trim(), ignoreCase = true))
+            if (group) {
+                Log.d(TAG, "Detected group notification: title='$rawTitle', conversationTitle='$conversationTitle', participants=$senders")
+            }
+            return group
+        }
+
         fun isOutgoingTitleOrText(rawTitle: String?, text: String?): Boolean {
             val cleanTitle = rawTitle?.trim() ?: ""
             val cleanText = text?.trim() ?: ""
@@ -358,11 +398,6 @@ class RcsNotificationListenerService : NotificationListenerService() {
             }
 
             return false
-        }
-
-        fun calculateTriggerTime(postTime: Long, delayMinutes: Int): Long {
-            val baseTime = if (postTime > 0) postTime else System.currentTimeMillis()
-            return baseTime + (delayMinutes * 60 * 1000L)
         }
 
         fun resolveContactSetting(

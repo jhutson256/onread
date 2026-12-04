@@ -3,7 +3,6 @@ package com.example.onread
 import android.app.Notification
 import android.os.Bundle
 import com.example.onread.data.dao.ReminderDao
-import com.example.onread.data.entity.ContactGroupEntity
 import com.example.onread.data.entity.ContactSettingEntity
 import com.example.onread.data.entity.GroupEntity
 import com.example.onread.data.entity.ReminderEntity
@@ -286,20 +285,20 @@ class ContactAndReminderTest {
     }
 
     @Test
-    fun contactGroupEntity_defaultValues() {
-        val group = ContactGroupEntity(name = "Family")
+    fun groupEntity_defaultValues() {
+        val group = GroupEntity(id = "g1", name = "Family")
         assertEquals("Family", group.name)
         assertTrue(group.isReminderEnabled)
-        assertEquals(30, group.customDelayMinutes)
-        assertEquals(0L, group.id)
+        assertNull(group.customDelayMinutes)
+        assertFalse(group.useSpecificTime)
     }
 
     @Test
     fun groupAlphabeticalSorting_caseInsensitive() {
         val groups = listOf(
-            ContactGroupEntity(id = 1, name = "work"),
-            ContactGroupEntity(id = 2, name = "Friends"),
-            ContactGroupEntity(id = 3, name = "FAMILY")
+            GroupEntity(id = "1", name = "work"),
+            GroupEntity(id = "2", name = "Friends"),
+            GroupEntity(id = "3", name = "FAMILY")
         )
 
         val sorted = groups.sortedBy { it.name.lowercase() }
