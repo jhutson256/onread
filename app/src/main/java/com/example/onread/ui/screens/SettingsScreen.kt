@@ -83,6 +83,18 @@ fun SettingsScreen(
         mutableStateOf(false)
     }
 
+    // Reminder hours ("Only remind me between...")
+    val useReminderHours by viewModel.useReminderHours.collectAsState()
+    val reminderHoursStartHour by viewModel.reminderHoursStartHour.collectAsState()
+    val reminderHoursStartMinute by viewModel.reminderHoursStartMinute.collectAsState()
+    val reminderHoursEndHour by viewModel.reminderHoursEndHour.collectAsState()
+    val reminderHoursEndMinute by viewModel.reminderHoursEndMinute.collectAsState()
+
+    // Which reminder-hours time is being changed: "start", "end", or null (picker closed)
+    var reminderHoursPicker by remember {
+        mutableStateOf<String?>(null)
+    }
+
     val permissionsList = remember {
         val list = mutableListOf(
             Manifest.permission.READ_CONTACTS,
@@ -468,6 +480,151 @@ fun SettingsScreen(
                                 Button(
                                     onClick = {
                                         showTimePicker = true
+                                    }
+                                ) {
+                                    Text("Change Time")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Reminder Hours Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement =
+                                Arrangement.SpaceBetween,
+                            verticalAlignment =
+                                Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Only remind me during these hours",
+                                        style =
+                                            MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    InfoButton(
+                                        title = "Only remind me during these hours",
+                                        description = "Pick the hours when reminders are welcome. " +
+                                                "If a reminder comes due outside them, like late at night, " +
+                                                "Onread waits and shows it when your hours start again."
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                Text(
+                                    text = "Hold reminders outside these hours until the next morning.",
+                                    style =
+                                        MaterialTheme.typography.bodySmall,
+                                    color =
+                                        MaterialTheme.colorScheme
+                                            .onSurfaceVariant
+                                )
+                            }
+
+                            Switch(
+                                checked = useReminderHours,
+                                onCheckedChange = {
+                                    viewModel.updateUseReminderHours(it)
+                                }
+                            )
+                        }
+
+                        if (useReminderHours) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            HorizontalDivider()
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            // --- From ---
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween,
+                                verticalAlignment =
+                                    Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "From",
+                                        style =
+                                            MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+
+                                    Spacer(modifier = Modifier.height(2.dp))
+
+                                    Text(
+                                        text = formatClockTime(
+                                            reminderHoursStartHour,
+                                            reminderHoursStartMinute
+                                        ),
+                                        style =
+                                            MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color =
+                                            MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        reminderHoursPicker = "start"
+                                    }
+                                ) {
+                                    Text("Change Time")
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            // --- Until ---
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween,
+                                verticalAlignment =
+                                    Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Until",
+                                        style =
+                                            MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+
+                                    Spacer(modifier = Modifier.height(2.dp))
+
+                                    Text(
+                                        text = formatClockTime(
+                                            reminderHoursEndHour,
+                                            reminderHoursEndMinute
+                                        ),
+                                        style =
+                                            MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color =
+                                            MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        reminderHoursPicker = "end"
                                     }
                                 ) {
                                     Text("Change Time")
@@ -995,6 +1152,78 @@ fun SettingsScreen(
         )
     }
 
+    // ===== Reminder hours time picker (same style as "Select Time" above) =====
+    if (reminderHoursPicker != null) {
+        val editingStart = reminderHoursPicker == "start"
+
+        val timePickerState = rememberTimePickerState(
+            initialHour =
+                if (editingStart) reminderHoursStartHour else reminderHoursEndHour,
+            initialMinute =
+                if (editingStart) reminderHoursStartMinute else reminderHoursEndMinute,
+            is24Hour = false
+        )
+
+        TimePickerDialog(
+            onDismissRequest = {
+                reminderHoursPicker = null
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (editingStart) {
+                            viewModel.updateReminderHoursStart(
+                                timePickerState.hour,
+                                timePickerState.minute
+                            )
+                        } else {
+                            viewModel.updateReminderHoursEnd(
+                                timePickerState.hour,
+                                timePickerState.minute
+                            )
+                        }
+
+                        reminderHoursPicker = null
+                    }
+                ) {
+                    Text("OK")
+                }
+            },
+            title = {
+                Text(if (editingStart) "Remind me from" else "Remind me until")
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        reminderHoursPicker = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            TimePicker(
+                state = timePickerState,
+                colors = TimePickerDefaults.colors(
+                    selectorColor =
+                        MaterialTheme.colorScheme.primary,
+
+                    periodSelectorSelectedContainerColor =
+                        MaterialTheme.colorScheme.primary,
+
+                    periodSelectorSelectedContentColor =
+                        MaterialTheme.colorScheme.onPrimary,
+
+                    timeSelectorSelectedContainerColor =
+                        MaterialTheme.colorScheme.primary,
+
+                    timeSelectorSelectedContentColor =
+                        MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        }
+    }
+
     if (showTimePicker) {
         val timePickerState = rememberTimePickerState(
             initialHour = specificTimeHour,
@@ -1054,4 +1283,22 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+// Formats a time the same way as the "Remind me at" card, e.g. "9:00 PM".
+@Composable
+private fun formatClockTime(hour: Int, minute: Int): String {
+    val displayHour = when {
+        hour == 0 -> 12
+        hour > 12 -> hour - 12
+        else -> hour
+    }
+    val amPm = if (hour >= 12) "PM" else "AM"
+    return String.format(
+        LocalLocale.current.platformLocale,
+        "%d:%02d %s",
+        displayHour,
+        minute,
+        amPm
+    )
 }
