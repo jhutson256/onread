@@ -724,9 +724,15 @@ class SmsContentObserver(
             senderAddress.replace(Regex("[^0-9+]"), "")
                 .ifEmpty { senderAddress.trim() }
         }
+        val isSyntheticThreadIdentity = normalizedAddress.startsWith("thread:")
+        val contactPhoneNumber = if (isSyntheticThreadIdentity) "" else normalizedAddress
 
-        var contactSetting = mutableContactSettings.find { setting ->
-            contactAddressesMatch(setting.phoneNumber, normalizedAddress)
+        var contactSetting = if (isSyntheticThreadIdentity) {
+            null
+        } else {
+            mutableContactSettings.find { setting ->
+                contactAddressesMatch(setting.phoneNumber, normalizedAddress)
+            }
         }
 
         Log.d(
@@ -737,14 +743,18 @@ class SmsContentObserver(
 
         if (contactSetting == null) {
             val contactId = if (threadId > 0L) {
-                "group_${threadId}_${normalizedAddress.takeLast(12)}"
+                "group_$threadId"
             } else {
                 "${sourceTag.lowercase().replace('/', '_')}_${System.currentTimeMillis()}_${normalizedAddress.takeLast(6)}"
             }
-            val displayName = getContactName(context, senderAddress)
+            val displayName = if (isSyntheticThreadIdentity) {
+                "Group conversation"
+            } else {
+                getContactName(context, senderAddress)
+            }
             contactSetting = ContactSettingEntity(
                 contactId = contactId,
-                phoneNumber = normalizedAddress.ifEmpty { senderAddress },
+                phoneNumber = contactPhoneNumber,
                 displayName = displayName,
                 isReminderEnabled = defaultContactReminderEnabled,
                 customDelayMinutes = null,
@@ -778,7 +788,9 @@ class SmsContentObserver(
         val messageText = determineMmsBody(body, subject)
 
         val reminder = ReminderEntity(
-            phoneNumber = normalizedAddress,
+            // Phone number is a contact field, never the synthetic thread
+            // identity. The real conversation key is stored in threadId.
+            phoneNumber = contactSetting.phoneNumber,
             contactName = contactSetting.displayName,
             messageBody = messageText,
             timestamp = timestampMs,

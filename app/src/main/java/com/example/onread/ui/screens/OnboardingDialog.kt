@@ -16,7 +16,7 @@ fun OnboardingDialog(
             Text("Welcome to ONread")
         },
         text = {
-            Text("Would you like to automatically enable text reminders for all of your contacts by default?")
+            Text("Would you like to automatically enable text reminders for all of your contacts?")
         },
         confirmButton = {
             TextButton(onClick = onEnableAll) {

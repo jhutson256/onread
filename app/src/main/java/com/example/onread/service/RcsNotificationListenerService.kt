@@ -115,12 +115,24 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
                         val recipientNumber = contactSetting?.phoneNumber ?: cleanedTitle
                         val reminderRepository = ReminderRepository(database.reminderDao())
-                        reminderRepository.dismissPendingReminderForResponse(
+                        val dismissed = reminderRepository.dismissPendingReminderForResponse(
                             context = applicationContext,
                             phoneNumber = recipientNumber,
                             threadId = 0L,
                             responseTimestamp = System.currentTimeMillis()
                         )
+                        // Contact lookup can be unavailable for a notification
+                        // title. Try the raw conversation identity only when
+                        // the primary lookup matched nothing, so one reply
+                        // cannot dismiss two unrelated reminders.
+                        if (!dismissed && recipientNumber != cleanedTitle) {
+                            reminderRepository.dismissPendingReminderForResponse(
+                                context = applicationContext,
+                                phoneNumber = cleanedTitle,
+                                threadId = 0L,
+                                responseTimestamp = System.currentTimeMillis()
+                            )
+                        }
                         Log.d(TAG, "Matched one pending reminder for response recipient='$recipientNumber', rawTitle='$rawTitle', conversationTitle='$conversationTitle'")
                     } catch (e: Exception) {
                         Log.e(TAG, "Error dismissing pending reminders for outgoing notification from $packageName", e)
@@ -167,7 +179,9 @@ class RcsNotificationListenerService : NotificationListenerService() {
         // fallback for RCS messages absent from that provider.  Without this
         // guard one physical group message can create both a thread-based
         // reminder and a title/address-based reminder.
-        if (hasMatchingProviderSms(messageText, postTime)) {
+        if (hasMatchingProviderSms(messageText, postTime) ||
+            hasRecentProviderReminder(messageText, postTime, reminderDao = AppDatabase.getDatabase(applicationContext).reminderDao())
+        ) {
             Log.d(TAG, "Skipping notification-only insert because provider already contains the message; title='$rawTitle'")
             return
         }
@@ -265,8 +279,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
             return false
         }
 
-        val start = (postTime - 15_000L).coerceAtLeast(0L)
-        val end = postTime + 15_000L
+        val start = (postTime - 60_000L).coerceAtLeast(0L)
+        val end = postTime + 60_000L
         return try {
             contentResolver.query(
                 Uri.parse("content://sms"),
@@ -288,6 +302,23 @@ class RcsNotificationListenerService : NotificationListenerService() {
         } catch (e: Exception) {
             Log.w(TAG, "Provider duplicate check failed", e)
             false
+        }
+    }
+
+    private suspend fun hasRecentProviderReminder(
+        messageText: String?,
+        postTime: Long,
+        reminderDao: com.example.onread.data.dao.ReminderDao
+    ): Boolean {
+        if (messageText.isNullOrBlank()) return false
+        val cutoff = postTime - 60_000L
+        return reminderDao.getRemindersSince(cutoff).any { reminder ->
+            (reminder.sourceType == "SMS" || reminder.sourceType == "MMS") &&
+                kotlin.math.abs(reminder.timestamp - postTime) <= 60_000L &&
+                reminder.messageBody.trim().replace(Regex("\\s+"), " ").equals(
+                messageText.trim().replace(Regex("\\s+"), " "),
+                ignoreCase = true
+            )
         }
     }
 

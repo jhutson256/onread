@@ -601,7 +601,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
 
                                 Text(
-                                    text = "Allows ONread to capture 100% of RCS text messages from Google Messages and other messaging apps.",
+                                    text = "Allows ONread to capture RCS text messages from messaging apps.",
                                     style =
                                         MaterialTheme.typography.bodySmall,
                                     color =
