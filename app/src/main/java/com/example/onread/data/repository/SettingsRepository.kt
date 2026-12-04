@@ -33,62 +33,41 @@ class SettingsRepository(private val context: Context) {
         val TIMEFRAME_END_HOUR = intPreferencesKey("timeframe_end_hour")
         val TIMEFRAME_END_MINUTE = intPreferencesKey("timeframe_end_minute")
         val ACTIVE_DAYS_OF_WEEK = stringPreferencesKey("active_days_of_week")
+        val LAST_REPLY_STYLE = stringPreferencesKey("last_reply_style")
     }
 
     val colorThemeFlow: Flow<String> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.COLOR_THEME] ?: "SYSTEM"
-        }
+        .map { preferences -> preferences[PreferencesKeys.COLOR_THEME] ?: "SYSTEM" }
 
     val defaultDelayMinutesFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] ?: 30
-        }
+        .map { preferences -> preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] ?: 30 }
 
     val savedContactsOnlyFlow: Flow<Boolean> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] ?: false
-        }
+        .map { preferences -> preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] ?: false }
 
     val useSpecificTimeFlow: Flow<Boolean> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.USE_SPECIFIC_TIME] ?: false
-        }
+        .map { preferences -> preferences[PreferencesKeys.USE_SPECIFIC_TIME] ?: false }
 
     val specificTimeHourFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] ?: 18 // Default 6:30 PM (18:30)
-        }
+        .map { preferences -> preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] ?: 18 }
 
     val specificTimeMinuteFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] ?: 30
-        }
+        .map { preferences -> preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] ?: 30 }
 
     val useTimeframeFlow: Flow<Boolean> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.USE_TIMEFRAME] ?: false
-        }
+        .map { preferences -> preferences[PreferencesKeys.USE_TIMEFRAME] ?: false }
 
     val timeframeStartHourFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.TIMEFRAME_START_HOUR] ?: 9
-        }
+        .map { preferences -> preferences[PreferencesKeys.TIMEFRAME_START_HOUR] ?: 9 }
 
     val timeframeStartMinuteFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.TIMEFRAME_START_MINUTE] ?: 0
-        }
+        .map { preferences -> preferences[PreferencesKeys.TIMEFRAME_START_MINUTE] ?: 0 }
 
     val timeframeEndHourFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.TIMEFRAME_END_HOUR] ?: 21
-        }
+        .map { preferences -> preferences[PreferencesKeys.TIMEFRAME_END_HOUR] ?: 21 }
 
     val timeframeEndMinuteFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.TIMEFRAME_END_MINUTE] ?: 0
-        }
+        .map { preferences -> preferences[PreferencesKeys.TIMEFRAME_END_MINUTE] ?: 0 }
 
     val activeDaysOfWeekFlow: Flow<String> = context.dataStore.data
         .map { preferences ->
@@ -96,9 +75,7 @@ class SettingsRepository(private val context: Context) {
         }
 
     val hasSeenOnboarding: Flow<Boolean> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.HAS_SEEN_ONBOARDING] ?: false
-        }
+        .map { preferences -> preferences[PreferencesKeys.HAS_SEEN_ONBOARDING] ?: false }
 
     val defaultContactReminderEnabled: Flow<Boolean> = context.dataStore.data
         .map { preferences ->
@@ -106,152 +83,14 @@ class SettingsRepository(private val context: Context) {
         }
 
     val snoozeEnabledFlow: Flow<Boolean> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.SNOOZE_ENABLED] ?: true
-        }
+        .map { preferences -> preferences[PreferencesKeys.SNOOZE_ENABLED] ?: true }
 
     val snoozeDurationMinutesFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] ?: 15
-        }
+        .map { preferences -> preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] ?: 15 }
 
     val maxSnoozeCountFlow: Flow<Int> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.MAX_SNOOZE_COUNT] ?: 3
-        }
+        .map { preferences -> preferences[PreferencesKeys.MAX_SNOOZE_COUNT] ?: 3 }
 
     // ===== Reply styles (setting presets) =====
 
     /** The id of the reply style the person picked most recently, or null if never. */
-    val lastReplyStyleIdFlow: Flow<String?> = context.dataStore.data
-        .map { preferences ->
-            preferences[PreferencesKeys.LAST_REPLY_STYLE]
-        }
-
-    /** All the settings a reply style controls, read together (same defaults as above). */
-    val replySettingsFlow: Flow<ReplySettings> = context.dataStore.data
-        .map { preferences ->
-            ReplySettings(
-                delayMinutes = preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] ?: 30,
-                useSpecificTime = preferences[PreferencesKeys.USE_SPECIFIC_TIME] ?: false,
-                specificHour = preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] ?: 18,
-                specificMinute = preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] ?: 30,
-                snoozeEnabled = preferences[PreferencesKeys.SNOOZE_ENABLED] ?: true,
-                snoozeDurationMinutes = preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] ?: 15,
-                maxSnoozeCount = preferences[PreferencesKeys.MAX_SNOOZE_COUNT] ?: 3,
-                savedContactsOnly = preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] ?: false
-            )
-        }
-
-    /**
-     * Saves all of a reply style's settings at once.
-     * Settings the style doesn't use (like the delay in a clock-time style)
-     * are left as they are.
-     */
-    suspend fun applyReplyStyle(style: ReplyStyle) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.USE_SPECIFIC_TIME] = style.useSpecificTime
-            if (style.useSpecificTime) {
-                preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] = style.specificHour
-                preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] = style.specificMinute
-            } else {
-                preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] = style.delayMinutes
-            }
-            preferences[PreferencesKeys.SNOOZE_ENABLED] = style.snoozeEnabled
-            if (style.snoozeEnabled) {
-                preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] = style.snoozeDurationMinutes
-                preferences[PreferencesKeys.MAX_SNOOZE_COUNT] = style.maxSnoozeCount
-            }
-            preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] = style.savedContactsOnly
-            preferences[PreferencesKeys.LAST_REPLY_STYLE] = style.id
-        }
-    }
-
-    suspend fun setOnboardingCompleted(enableReminders: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.HAS_SEEN_ONBOARDING] = true
-            preferences[PreferencesKeys.DEFAULT_CONTACT_REMINDER_ENABLED] = enableReminders
-        }
-    }
-
-    suspend fun updateColorTheme(theme: String) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.COLOR_THEME] = theme
-        }
-    }
-
-    suspend fun updateDefaultDelayMinutes(minutes: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.DEFAULT_DELAY_MINUTES] = minutes
-        }
-    }
-
-    suspend fun updateSavedContactsOnly(savedOnly: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SAVED_CONTACTS_ONLY] = savedOnly
-        }
-    }
-
-    suspend fun updateUseSpecificTime(useSpecific: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.USE_SPECIFIC_TIME] = useSpecific
-        }
-    }
-
-    suspend fun updateSpecificTime(hour: Int, minute: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SPECIFIC_TIME_HOUR] = hour
-            preferences[PreferencesKeys.SPECIFIC_TIME_MINUTE] = minute
-        }
-    }
-
-    suspend fun updateUseTimeframe(useTimeframe: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.USE_TIMEFRAME] = useTimeframe
-        }
-    }
-
-    suspend fun updateTimeframeStart(hour: Int, minute: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.TIMEFRAME_START_HOUR] = hour
-            preferences[PreferencesKeys.TIMEFRAME_START_MINUTE] = minute
-        }
-    }
-
-    suspend fun updateTimeframeEnd(hour: Int, minute: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.TIMEFRAME_END_HOUR] = hour
-            preferences[PreferencesKeys.TIMEFRAME_END_MINUTE] = minute
-        }
-    }
-
-    suspend fun updateActiveDaysOfWeek(daysStr: String) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ACTIVE_DAYS_OF_WEEK] = daysStr
-        }
-    }
-
-    suspend fun updateDefaultContactReminderEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.DEFAULT_CONTACT_REMINDER_ENABLED] = enabled
-        }
-    }
-
-    suspend fun updateSnoozeEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SNOOZE_ENABLED] = enabled
-        }
-    }
-
-    suspend fun updateSnoozeDurationMinutes(minutes: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SNOOZE_DURATION_MINUTES] = minutes
-        }
-    }
-
-    suspend fun updateMaxSnoozeCount(count: Int) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.MAX_SNOOZE_COUNT] = count
-        }
-    }
-}
