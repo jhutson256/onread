@@ -485,6 +485,50 @@ class ContactAndReminderTest {
     }
 
     @Test
+    fun outgoingResponse_matchesOnlyTheAnsweredConversation() {
+        val reminder = ReminderEntity(
+            id = 1L, phoneNumber = "+12085551234", contactName = "Alice",
+            messageBody = "hello", timestamp = 1_000L, triggerTime = 2_000L,
+            status = "PENDING", threadId = 7L
+        )
+        val unrelated = reminder.copy(id = 2L, threadId = 8L)
+
+        assertTrue(ReminderRepository.matchesOutgoingResponse(reminder, "+19999999999", 7L, 2_000L))
+        assertFalse(ReminderRepository.matchesOutgoingResponse(unrelated, "+19999999999", 7L, 2_000L))
+    }
+
+    @Test
+    fun outgoingResponse_acceptsSnoozedRowsAndSmallTimestampSkew() {
+        val snoozed = ReminderEntity(
+            id = 3L, phoneNumber = "+12085551234", contactName = "Alice",
+            messageBody = "hello", timestamp = 10_000L, triggerTime = 20_000L,
+            status = "SNOOZED", threadId = 0L
+        )
+
+        assertTrue(ReminderRepository.matchesOutgoingResponse(snoozed, "(208) 555-1234", 0L, 9_500L))
+    }
+
+    @Test
+    fun groupReminder_keepsConversationIdentitySeparateFromPhoneNumber() {
+        val groupReminder = ReminderEntity(
+            id = 10L,
+            phoneNumber = "",
+            contactName = "Group conversation",
+            messageBody = "hello everyone",
+            timestamp = 1_000L,
+            triggerTime = 2_000L,
+            status = "PENDING",
+            threadId = 99L,
+            sourceType = "SMS",
+            sourceMessageId = "123"
+        )
+
+        assertEquals("Group conversation", groupReminder.contactName)
+        assertEquals(99L, groupReminder.threadId)
+        assertTrue(groupReminder.phoneNumber.isBlank())
+    }
+
+    @Test
     fun isOutgoingNotification_detectsOutgoingMessages() {
         assertTrue("Text starting with 'You: ' indicates outgoing message",
             RcsNotificationListenerService.isOutgoingTitleOrText("Alice", "You: Sounds good!"))
