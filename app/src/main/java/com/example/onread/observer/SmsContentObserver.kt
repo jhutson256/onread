@@ -870,8 +870,24 @@ class SmsContentObserver(
         timestampMs: Long
     ) {
         val reminderRepository = ReminderRepository(database.reminderDao())
-        val normalized = recipientAddress.replace(Regex("[^0-9+]"), "")
-            .ifEmpty { recipientAddress.trim() }
+        // Some providers expose only the thread token in ADDRESS for an
+        // outgoing one-to-one message. Individual reminders are keyed by the
+        // participant phone number, so recover that number when the thread
+        // has exactly one participant. Keep the token for group threads;
+        // group reminders are keyed by their authoritative thread ID.
+        val outgoingAddress = if (
+            recipientAddress.startsWith("thread:") && threadId > 0L
+        ) {
+            val participants = getAddressesForThread(context, threadId)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (participants.size == 1) participants.first() else recipientAddress
+        } else {
+            recipientAddress
+        }
+        val normalized = outgoingAddress.replace(Regex("[^0-9+]"), "")
+            .ifEmpty { outgoingAddress.trim() }
         reminderRepository.dismissPendingReminderForResponse(
             context = context,
             phoneNumber = normalized,
