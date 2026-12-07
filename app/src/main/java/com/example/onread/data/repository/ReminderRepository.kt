@@ -359,6 +359,8 @@ class ReminderRepository(
                 }.thenByDescending { it.timestamp }
             ) ?: return false
 
+        // Match merge 49: a reply completes the reminder by marking it
+        // dismissed, while the dashboard removes it from the pending list.
         reminderDao.updateReminder(matched.copy(status = "DISMISSED"))
         NotificationHelper.cancelReminderAlarm(context, matched.id)
         try {

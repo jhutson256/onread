@@ -182,6 +182,9 @@ class RcsNotificationListenerService : NotificationListenerService() {
         if (hasMatchingProviderSms(messageText, postTime) ||
             hasRecentProviderReminder(messageText, postTime, reminderDao = AppDatabase.getDatabase(applicationContext).reminderDao())
         ) {
+            if (isGroupChat) {
+                updateProviderGroupReminderTitle(messageText, rawTitle, postTime)
+            }
             Log.d(TAG, "Skipping notification-only insert because provider already contains the message; title='$rawTitle'")
             return
         }
@@ -270,6 +273,37 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         Log.d(TAG, "Inserted ReminderEntity ID $reminderId for RCS notification from ${contactSetting.displayName}")
 
+    }
+
+    /**
+     * The SMS/MMS observer owns provider-backed reminders so RCS notifications
+     * do not create a second row. Use the notification's conversation title to
+     * label that existing group reminder instead of leaving "Group
+     * conversation" as its display name.
+     */
+    private suspend fun updateProviderGroupReminderTitle(
+        messageText: String?,
+        conversationTitle: String,
+        postTime: Long
+    ) {
+        if (messageText.isNullOrBlank() || conversationTitle.isBlank()) return
+
+        val reminderDao = AppDatabase.getDatabase(applicationContext).reminderDao()
+        val normalizedMessage = messageText.trim().replace(Regex("\\s+"), " ")
+        val reminder = reminderDao.getRemindersSince(postTime - 60_000L)
+            .asSequence()
+            .filter { candidate ->
+                (candidate.sourceType == "SMS" || candidate.sourceType == "MMS") &&
+                    kotlin.math.abs(candidate.timestamp - postTime) <= 60_000L &&
+                    candidate.messageBody.trim().replace(Regex("\\s+"), " ")
+                        .equals(normalizedMessage, ignoreCase = true)
+            }
+            .maxByOrNull { it.timestamp }
+
+        if (reminder != null && reminder.contactName == "Group conversation") {
+            reminderDao.updateReminder(reminder.copy(contactName = conversationTitle.trim()))
+            Log.d(TAG, "Applied group conversation title '$conversationTitle' to provider reminder ID ${reminder.id}")
+        }
     }
 
     private fun hasMatchingProviderSms(messageText: String?, postTime: Long): Boolean {
