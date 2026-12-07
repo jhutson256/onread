@@ -341,18 +341,23 @@ class ReminderRepository(
         threadId: Long,
         responseTimestamp: Long
     ): Boolean {
-        val pending = reminderDao.getActiveRemindersList()
-        val candidates = pending.filter { reminder ->
-            val sameConversation = if (threadId > 0L) {
-                reminder.threadId == threadId ||
-                    (reminder.threadId <= 0L &&
-                        isPhoneNumberMatch(reminder.phoneNumber, phoneNumber))
-            } else {
-                isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+        val activeReminders = reminderDao.getActiveRemindersList()
+        val matched = activeReminders
+            .filter { reminder ->
+                matchesOutgoingResponse(
+                    reminder = reminder,
+                    phoneNumber = phoneNumber,
+                    threadId = threadId,
+                    responseTimestamp = responseTimestamp
+                )
             }
-            sameConversation && reminder.timestamp <= responseTimestamp
-        }
-        val matched = candidates.maxByOrNull { it.timestamp } ?: return false
+            .maxWithOrNull(
+                compareBy<ReminderEntity> {
+                    // Prefer rows observed before the response. The small
+                    // forward tolerance handles provider timestamp skew.
+                    if (it.timestamp <= responseTimestamp) 1 else 0
+                }.thenByDescending { it.timestamp }
+            ) ?: return false
 
         reminderDao.updateReminder(matched.copy(status = "DISMISSED"))
         NotificationHelper.cancelReminderAlarm(context, matched.id)
@@ -397,6 +402,28 @@ class ReminderRepository(
     companion object {
         private val replacementMutex = Mutex()
         private const val SOURCE_RECONCILIATION_WINDOW_MS = 60_000L
+        private const val RESPONSE_TIMESTAMP_TOLERANCE_MS = 10_000L
+
+        /** Match one outgoing response to one incoming reminder row. */
+        fun matchesOutgoingResponse(
+            reminder: ReminderEntity,
+            phoneNumber: String,
+            threadId: Long,
+            responseTimestamp: Long
+        ): Boolean {
+            val sameConversation = if (threadId > 0L) {
+                // A real thread ID is authoritative for group chats. Legacy
+                // rows without one may still use their participant number.
+                reminder.threadId == threadId ||
+                    (reminder.threadId <= 0L &&
+                        isPhoneNumberMatch(reminder.phoneNumber, phoneNumber))
+            } else {
+                isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+            }
+
+            return sameConversation &&
+                reminder.timestamp <= responseTimestamp + RESPONSE_TIMESTAMP_TOLERANCE_MS
+        }
 
         private fun sameMessageBody(first: String, second: String): Boolean {
             fun normalize(value: String): String =

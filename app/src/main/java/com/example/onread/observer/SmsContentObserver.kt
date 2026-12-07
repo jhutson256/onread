@@ -237,8 +237,12 @@ class SmsContentObserver(
                                     val canonical = if (cleaned.all { it.isDigit() }) getCanonicalAddress(context, cleaned) else null
                                     val finalAddr = canonical ?: cleaned
                                     if (isLikelyPhoneNumber(finalAddr)) {
-                                        addresses.add(finalAddr)
-                                        return@use
+                                        if (addresses.none { existing ->
+                                                existing.equals(finalAddr, ignoreCase = true)
+                                            }
+                                        ) {
+                                            addresses.add(finalAddr)
+                                        }
                                     }
                                 }
                             }
@@ -288,6 +292,15 @@ class SmsContentObserver(
             // Some group/RCS providers leave ADDRESS empty or put only a
             // participant token there.  Keep the conversation processable
             // when the provider did give us a stable thread identity.
+            if (effectiveThreadId != null && effectiveThreadId > 0L &&
+                cleaned != null && !isLikelyPhoneNumber(cleaned)
+            ) {
+                // Some providers put the conversation row ID in ADDRESS.
+                // Keep it as a conversation identity, never as a phone
+                // number that could later be used in an smsto: URI.
+                return "thread:$effectiveThreadId"
+            }
+
             return cleaned?.ifEmpty { null }
                 ?: threadId?.takeIf { it > 0L }?.let { "thread:$it" }
         }
@@ -710,23 +723,27 @@ class SmsContentObserver(
         val reminderDao = database.reminderDao()
         val contactDao = database.contactDao()
         val groupDao = database.groupDao()
+        val conversationThreadId = threadId.takeIf { it > 0L }
+            ?: senderAddress.removePrefix("thread:").toLongOrNull()?.takeIf { it > 0L }
+            ?: 0L
+        val groupConversation = isGroupConversation(senderAddress, conversationThreadId)
 
         val isSaved = ContactSyncHelper.isContactSaved(context, senderAddress)
         // A group participant may not be saved individually, while the
         // provider still gives us a real conversation and sender identity.
         // Do not hide the group message or manufacture a contact for it.
-        if (!shouldProcessSms(savedContactsOnly, isSaved) && threadId <= 0L) {
+        if (!shouldProcessSms(savedContactsOnly, isSaved) && conversationThreadId <= 0L) {
             Log.d("ONREAD_CONSISTENCY", "Skipping incoming $sourceTag from $senderAddress: savedContactsOnly is true and contact is not saved in contacts.")
             return
         }
 
-        val normalizedAddress = if (senderAddress.startsWith("thread:")) {
+        val normalizedAddress = if (groupConversation || senderAddress.startsWith("thread:")) {
             senderAddress.trim()
         } else {
             senderAddress.replace(Regex("[^0-9+]"), "")
                 .ifEmpty { senderAddress.trim() }
         }
-        val isSyntheticThreadIdentity = normalizedAddress.startsWith("thread:")
+        val isSyntheticThreadIdentity = groupConversation || normalizedAddress.startsWith("thread:")
         val contactPhoneNumber = if (isSyntheticThreadIdentity) "" else normalizedAddress
 
         var contactSetting = if (isSyntheticThreadIdentity) {
@@ -740,12 +757,12 @@ class SmsContentObserver(
         Log.d(
             "ONREAD_CONSISTENCY",
             "Incoming contact lookup: rawSender='$senderAddress', resolvedSender='$normalizedAddress', " +
-                "threadId=$threadId, group=${threadId > 0L}, matched=${contactSetting?.contactId}"
+                "threadId=$conversationThreadId, group=${groupConversation}, matched=${contactSetting?.contactId}"
         )
 
         if (contactSetting == null) {
-            val contactId = if (threadId > 0L) {
-                "group_$threadId"
+            val contactId = if (conversationThreadId > 0L) {
+                "group_$conversationThreadId"
             } else {
                 "${sourceTag.lowercase().replace('/', '_')}_${System.currentTimeMillis()}_${normalizedAddress.takeLast(6)}"
             }
@@ -762,12 +779,12 @@ class SmsContentObserver(
                 customDelayMinutes = null,
                 isSavedContact = isSaved
             )
-            if (threadId <= 0L) {
+            if (conversationThreadId <= 0L) {
                 contactDao.insertContactSetting(contactSetting)
                 mutableContactSettings.add(contactSetting)
                 Log.d("ONREAD_CONSISTENCY", "Created ContactSettingEntity ${contactSetting.contactId} for resolved sender $normalizedAddress ($displayName, isSavedContact=$isSaved)")
             } else {
-                Log.d("ONREAD_CONSISTENCY", "Using ephemeral group participant setting for threadId=$threadId, sender=$normalizedAddress")
+                Log.d("ONREAD_CONSISTENCY", "Using ephemeral group participant setting for threadId=$conversationThreadId, sender=$normalizedAddress")
             }
         }
 
@@ -798,7 +815,7 @@ class SmsContentObserver(
             timestamp = timestampMs,
             triggerTime = triggerTime,
             status = "PENDING",
-            threadId = threadId,
+            threadId = conversationThreadId,
             sourceType = sourceType,
             sourceMessageId = sourceMessageId
         )
@@ -817,7 +834,7 @@ class SmsContentObserver(
                 "Created newest reminder ID $reminderId for " +
                         "${contactSetting.displayName} " +
                         "($senderAddress), triggerTime: $triggerTime, " +
-                        "threadId: $threadId"
+                        "threadId: $conversationThreadId"
             )
 
         } else {
@@ -827,6 +844,24 @@ class SmsContentObserver(
             )
             return
         }
+    }
+
+    /**
+     * Thread IDs also exist for one-to-one chats, so a positive ID alone is
+     * not enough to classify a message as a group message. The provider's
+     * participant list is the discriminator; an explicit synthetic thread
+     * address is already a conversation identity.
+     */
+    private fun isGroupConversation(senderAddress: String, threadId: Long): Boolean {
+        if (threadId <= 0L) return false
+        if (senderAddress.startsWith("thread:")) return true
+
+        val participants = getAddressesForThread(context, threadId)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.filter(Char::isDigit).takeLast(10).ifBlank { it.lowercase() } }
+
+        return participants.size > 1
     }
 
     private suspend fun processOutgoingMessage(

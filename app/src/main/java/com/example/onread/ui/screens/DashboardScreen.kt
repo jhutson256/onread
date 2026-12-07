@@ -158,13 +158,15 @@ fun ReminderCard(
                 try {
                     context.startActivity(intent)
                 } catch (e: Exception) {
-                    val fallbackIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    try {
-                        context.startActivity(fallbackIntent)
-                    } catch (ex: Exception) {
-                        ex.printStackTrace()
+                    if (reminder.phoneNumber.isNotBlank()) {
+                        val fallbackIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            context.startActivity(fallbackIntent)
+                        } catch (ex: Exception) {
+                            ex.printStackTrace()
+                        }
                     }
                 }
             },
@@ -205,7 +207,11 @@ fun ReminderCard(
             }
 
             Text(
-                text = reminder.phoneNumber,
+                text = if (reminder.phoneNumber.isBlank() && reminder.threadId > 0L) {
+                    "Group conversation"
+                } else {
+                    reminder.phoneNumber
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
