@@ -110,14 +110,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         if (isOutgoingNotification(notification, rawTitle, text)) {
             Log.d(TAG, "Detected outgoing inline reply / sent notification from $packageName. Title: '$rawTitle'")
-            val conversationTitle = notification.extras
-                ?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
-                ?.toString()
-                ?.trim()
-            val responseConversation = conversationTitle
-                ?.takeUnless { it.isBlank() || it.equals("You", ignoreCase = true) || it.equals("Me", ignoreCase = true) }
-                ?: rawTitle
-            val cleanedTitle = (responseConversation ?: "")
+            val cleanedTitle = (rawTitle ?: "")
                 .replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "")
                 .trim()
             if (cleanedTitle.isNotEmpty()) {
@@ -140,13 +133,11 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
                         val recipientNumber = contactSetting?.phoneNumber ?: cleanedTitle
                         val reminderRepository = ReminderRepository(database.reminderDao())
-                        reminderRepository.dismissPendingReminderForResponse(
-                            context = applicationContext,
-                            phoneNumber = recipientNumber,
-                            threadId = 0L,
-                            responseTimestamp = System.currentTimeMillis()
-                        )
-                        Log.d(TAG, "Matched one pending reminder for response recipient='$recipientNumber', rawTitle='$rawTitle', conversationTitle='$conversationTitle'")
+                        reminderRepository.dismissPendingRemindersForNumber(applicationContext, recipientNumber)
+                        if (contactSetting != null && contactSetting.phoneNumber != cleanedTitle) {
+                            reminderRepository.dismissPendingRemindersForNumber(applicationContext, cleanedTitle)
+                        }
+                        Log.d(TAG, "Dismissed pending reminders for recipient: '$recipientNumber' (rawTitle='$rawTitle')")
                     } catch (e: Exception) {
                         Log.e(TAG, "Error dismissing pending reminders for outgoing notification from $packageName", e)
                     }
@@ -192,7 +183,12 @@ class RcsNotificationListenerService : NotificationListenerService() {
         // fallback for RCS messages absent from that provider.  Without this
         // guard one physical group message can create both a thread-based
         // reminder and a title/address-based reminder.
-        if (hasMatchingProviderSms(messageText, postTime)) {
+        if (hasMatchingProviderSms(messageText, postTime) ||
+            hasRecentProviderReminder(messageText, postTime, reminderDao = AppDatabase.getDatabase(applicationContext).reminderDao())
+        ) {
+            if (isGroupChat) {
+                updateProviderGroupReminderTitle(messageText, rawTitle, postTime)
+            }
             Log.d(TAG, "Skipping notification-only insert because provider already contains the message; title='$rawTitle'")
             return
         }
@@ -283,6 +279,37 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
     }
 
+    /**
+     * The SMS/MMS observer owns provider-backed reminders so RCS notifications
+     * do not create a second row. Use the notification's conversation title to
+     * label that existing group reminder instead of leaving "Group
+     * conversation" as its display name.
+     */
+    private suspend fun updateProviderGroupReminderTitle(
+        messageText: String?,
+        conversationTitle: String,
+        postTime: Long
+    ) {
+        if (messageText.isNullOrBlank() || conversationTitle.isBlank()) return
+
+        val reminderDao = AppDatabase.getDatabase(applicationContext).reminderDao()
+        val normalizedMessage = messageText.trim().replace(Regex("\\s+"), " ")
+        val reminder = reminderDao.getRemindersSince(postTime - 60_000L)
+            .asSequence()
+            .filter { candidate ->
+                (candidate.sourceType == "SMS" || candidate.sourceType == "MMS") &&
+                    kotlin.math.abs(candidate.timestamp - postTime) <= 60_000L &&
+                    candidate.messageBody.trim().replace(Regex("\\s+"), " ")
+                        .equals(normalizedMessage, ignoreCase = true)
+            }
+            .maxByOrNull { it.timestamp }
+
+        if (reminder != null && reminder.contactName == "Group conversation") {
+            reminderDao.updateReminder(reminder.copy(contactName = conversationTitle.trim()))
+            Log.d(TAG, "Applied group conversation title '$conversationTitle' to provider reminder ID ${reminder.id}")
+        }
+    }
+
     private fun hasMatchingProviderSms(messageText: String?, postTime: Long): Boolean {
         if (messageText.isNullOrBlank() ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
@@ -290,8 +317,8 @@ class RcsNotificationListenerService : NotificationListenerService() {
             return false
         }
 
-        val start = (postTime - 15_000L).coerceAtLeast(0L)
-        val end = postTime + 15_000L
+        val start = (postTime - 60_000L).coerceAtLeast(0L)
+        val end = postTime + 60_000L
         return try {
             contentResolver.query(
                 Uri.parse("content://sms"),
@@ -313,6 +340,23 @@ class RcsNotificationListenerService : NotificationListenerService() {
         } catch (e: Exception) {
             Log.w(TAG, "Provider duplicate check failed", e)
             false
+        }
+    }
+
+    private suspend fun hasRecentProviderReminder(
+        messageText: String?,
+        postTime: Long,
+        reminderDao: com.example.onread.data.dao.ReminderDao
+    ): Boolean {
+        if (messageText.isNullOrBlank()) return false
+        val cutoff = postTime - 60_000L
+        return reminderDao.getRemindersSince(cutoff).any { reminder ->
+            (reminder.sourceType == "SMS" || reminder.sourceType == "MMS") &&
+                kotlin.math.abs(reminder.timestamp - postTime) <= 60_000L &&
+                reminder.messageBody.trim().replace(Regex("\\s+"), " ").equals(
+                messageText.trim().replace(Regex("\\s+"), " "),
+                ignoreCase = true
+            )
         }
     }
 

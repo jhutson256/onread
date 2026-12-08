@@ -81,7 +81,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 }
 
                 if (intent.action == ACTION_SNOOZE) {
-                    if (reminder.status != "PENDING" && reminder.status != "SENT") {
+                    if (reminder.status != "PENDING" &&
+                        reminder.status != "SENT" &&
+                        reminder.status != "SNOOZED"
+                    ) {
                         Log.d(TAG, "Snooze ignored for non-active reminder ID $reminderId")
                         return@launch
                     }
@@ -98,7 +101,12 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
 
                         val updatedReminder = reminder.copy(
                             triggerTime = newTriggerTime,
-                            snoozeCount = newSnoozeCount
+                            snoozeCount = newSnoozeCount,
+                            // A delivered reminder is SENT, but snoozing it
+                            // Snoozed reminders remain active and visible in
+                            // Waiting while their next trigger time is stored
+                            // on this same reminder row.
+                            status = "PENDING"
                         )
 
                         reminderDao.updateReminder(
@@ -137,7 +145,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                if (reminder.status != "PENDING") {
+                if (reminder.status == "SNOOZED") {
+                    reminderDao.updateReminder(reminder.copy(status = "PENDING"))
+                }
+
+                if (reminder.status != "PENDING" && reminder.status != "SNOOZED") {
                     Log.d(TAG, "Reminder ID $reminderId is no longer pending; not showing notification")
                     return@launch
                 }

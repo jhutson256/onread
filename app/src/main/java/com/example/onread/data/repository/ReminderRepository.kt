@@ -65,7 +65,38 @@ class ReminderRepository(
             }
         }
 
-        val pendingReminders = reminderDao.getPendingRemindersList()
+        // The notification listener is a fallback source. If the provider
+        // later delivers the same message with its real ID/thread, canonicalize
+        // the existing fallback row instead of creating a second reminder.
+        if (sourceType == "SMS" || sourceType == "MMS") {
+            val recentFallback = reminderDao.getRemindersSince(reminder.timestamp - SOURCE_RECONCILIATION_WINDOW_MS)
+                .firstOrNull { existing ->
+                    existing.sourceType == "RCS" &&
+                        kotlin.math.abs(existing.timestamp - reminder.timestamp) <= SOURCE_RECONCILIATION_WINDOW_MS &&
+                        sameMessageBody(existing.messageBody, reminder.messageBody)
+                }
+            if (recentFallback != null) {
+                reminderDao.updateReminder(
+                    recentFallback.copy(
+                        phoneNumber = reminder.phoneNumber,
+                        contactName = reminder.contactName,
+                        timestamp = reminder.timestamp,
+                        triggerTime = reminder.triggerTime,
+                        threadId = reminder.threadId,
+                        sourceType = reminder.sourceType,
+                        sourceMessageId = reminder.sourceMessageId
+                    )
+                )
+                Log.d(
+                    "ONREAD_CONSISTENCY",
+                    "Canonicalized fallback RCS reminder ID ${recentFallback.id} to " +
+                        "${reminder.sourceType}/${reminder.sourceMessageId}, threadId=${reminder.threadId}"
+                )
+                return@withLock -1L
+            }
+        }
+
+        val pendingReminders = reminderDao.getActiveRemindersList()
         val matchingReminders = pendingReminders.filter { oldReminder ->
             // A provider thread ID is the conversation identity.  In a group
             // thread the sender changes from message to message, so requiring
@@ -310,20 +341,27 @@ class ReminderRepository(
         phoneNumber: String,
         threadId: Long,
         responseTimestamp: Long
-    ) {
-        val pending = reminderDao.getPendingRemindersList()
-        val candidates = pending.filter { reminder ->
-            val sameConversation = if (threadId > 0L) {
-                reminder.threadId == threadId ||
-                    (reminder.threadId <= 0L &&
-                        isPhoneNumberMatch(reminder.phoneNumber, phoneNumber))
-            } else {
-                isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+    ): Boolean {
+        val activeReminders = reminderDao.getActiveRemindersList()
+        val matched = activeReminders
+            .filter { reminder ->
+                matchesOutgoingResponse(
+                    reminder = reminder,
+                    phoneNumber = phoneNumber,
+                    threadId = threadId,
+                    responseTimestamp = responseTimestamp
+                )
             }
-            sameConversation && reminder.timestamp <= responseTimestamp
-        }
-        val matched = candidates.maxByOrNull { it.timestamp } ?: return
+            .maxWithOrNull(
+                compareBy<ReminderEntity> {
+                    // Prefer rows observed before the response. The small
+                    // forward tolerance handles provider timestamp skew.
+                    if (it.timestamp <= responseTimestamp) 1 else 0
+                }.thenByDescending { it.timestamp }
+            ) ?: return false
 
+        // Match merge 49: a reply completes the reminder by marking it
+        // dismissed, while the dashboard removes it from the pending list.
         reminderDao.updateReminder(matched.copy(status = "DISMISSED"))
         NotificationHelper.cancelReminderAlarm(context, matched.id)
         try {
@@ -335,6 +373,7 @@ class ReminderRepository(
             "Dismissed reminder ID ${matched.id} for outgoing response; " +
                 "threadId=$threadId, phone=$phoneNumber, sourceMessageId=${matched.sourceMessageId}"
         )
+        return true
     }
 
     suspend fun updateReminder(
@@ -450,6 +489,35 @@ class ReminderRepository(
 
     companion object {
         private val replacementMutex = Mutex()
+        private const val SOURCE_RECONCILIATION_WINDOW_MS = 60_000L
+        private const val RESPONSE_TIMESTAMP_TOLERANCE_MS = 10_000L
+
+        /** Match one outgoing response to one incoming reminder row. */
+        fun matchesOutgoingResponse(
+            reminder: ReminderEntity,
+            phoneNumber: String,
+            threadId: Long,
+            responseTimestamp: Long
+        ): Boolean {
+            val sameConversation = if (threadId > 0L) {
+                // A real thread ID is authoritative for group chats. Legacy
+                // rows without one may still use their participant number.
+                reminder.threadId == threadId ||
+                    (reminder.threadId <= 0L &&
+                        isPhoneNumberMatch(reminder.phoneNumber, phoneNumber))
+            } else {
+                isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+            }
+
+            return sameConversation &&
+                reminder.timestamp <= responseTimestamp + RESPONSE_TIMESTAMP_TOLERANCE_MS
+        }
+
+        private fun sameMessageBody(first: String, second: String): Boolean {
+            fun normalize(value: String): String =
+                value.trim().replace(Regex("\\s+"), " ").lowercase()
+            return normalize(first) == normalize(second)
+        }
 
         @Volatile
         private var INSTANCE: ReminderRepository? = null

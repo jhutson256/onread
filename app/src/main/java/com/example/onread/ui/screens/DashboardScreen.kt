@@ -2,6 +2,7 @@ package com.example.onread.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Telephony
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -149,6 +150,7 @@ fun ReminderCard(
                 val intent = if (reminder.threadId > 0L) {
                     Intent(Intent.ACTION_VIEW, Uri.parse("content://mms-sms/conversations/${reminder.threadId}")).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        Telephony.Sms.getDefaultSmsPackage(context)?.let { setPackage(it) }
                     }
                 } else {
                     Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
@@ -158,13 +160,26 @@ fun ReminderCard(
                 try {
                     context.startActivity(intent)
                 } catch (e: Exception) {
-                    val fallbackIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // Some messaging apps do not resolve the conversation URI
+                    // when it is package-qualified. Retry without a package
+                    // before falling back to a one-to-one SMS intent.
+                    if (reminder.threadId > 0L && intent.`package` != null) {
+                        try {
+                            intent.setPackage(null)
+                            context.startActivity(intent)
+                            return@clickable
+                        } catch (_: Exception) {
+                        }
                     }
-                    try {
-                        context.startActivity(fallbackIntent)
-                    } catch (ex: Exception) {
-                        ex.printStackTrace()
+                    if (reminder.phoneNumber.isNotBlank()) {
+                        val fallbackIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            context.startActivity(fallbackIntent)
+                        } catch (ex: Exception) {
+                            ex.printStackTrace()
+                        }
                     }
                 }
             },
@@ -210,7 +225,11 @@ fun ReminderCard(
             }
 
             Text(
-                text = reminder.phoneNumber,
+                text = if (reminder.phoneNumber.isBlank() && reminder.threadId > 0L) {
+                    "Group conversation"
+                } else {
+                    reminder.phoneNumber
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

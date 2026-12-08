@@ -30,7 +30,13 @@ interface ReminderDao {
 
     @Query("""
         SELECT * FROM reminders
-        WHERE status != 'PENDING'
+        WHERE status IN ('PENDING', 'SENT', 'SNOOZED')
+    """)
+    suspend fun getActiveRemindersList(): List<ReminderEntity>
+
+    @Query("""
+        SELECT * FROM reminders
+        WHERE status NOT IN ('PENDING', 'SENT', 'SNOOZED')
         ORDER BY timestamp DESC
     """)
     fun getHistoryReminders(): Flow<List<ReminderEntity>>
