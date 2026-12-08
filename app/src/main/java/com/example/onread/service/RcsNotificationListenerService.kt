@@ -52,10 +52,39 @@ class RcsNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // A messaging-app notification can be removed because it was replaced,
-        // grouped, or cleared by the system. That is not proof of an outgoing
-        // reply and must not dismiss the app's newest pending reminder.
-        Log.d(TAG, "Ignoring removed messaging notification key=${sbn.key}; pending reminders are unchanged")
+        val notification = sbn.notification ?: return
+        val (rawTitle, _) = extractTitleAndText(notification)
+        if (rawTitle.isNullOrBlank()) return
+
+        serviceScope.launch {
+            try {
+                val database = AppDatabase.getDatabase(applicationContext)
+                val contactDao = database.contactDao()
+                val settingsRepository = SettingsRepository(applicationContext)
+                val savedContactsOnly = settingsRepository.savedContactsOnlyFlow.first()
+                val defaultContactReminderEnabled = settingsRepository.defaultContactReminderEnabled.first()
+                val allContacts = contactDao.getAllContactSettings().first()
+                val cleanedTitle = rawTitle.replace(
+                    Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), ""
+                ).trim()
+                val contactSetting = resolveContactSetting(
+                    context = applicationContext,
+                    rawTitle = cleanedTitle.ifEmpty { rawTitle },
+                    allContacts = allContacts,
+                    savedContactsOnly = savedContactsOnly,
+                    defaultContactReminderEnabled = defaultContactReminderEnabled
+                )
+                val numberToDismiss = contactSetting?.phoneNumber ?: cleanedTitle.ifEmpty { rawTitle }
+                val reminderRepository = ReminderRepository(database.reminderDao())
+                reminderRepository.dismissPendingRemindersForNumber(applicationContext, numberToDismiss)
+                if (contactSetting != null && contactSetting.phoneNumber != rawTitle) {
+                    reminderRepository.dismissPendingRemindersForNumber(applicationContext, rawTitle)
+                }
+                Log.d(TAG, "onNotificationRemoved: Dismissed pending reminders for '$numberToDismiss' from $packageName")
+            } catch (e: Exception) {
+                Log.e(TAG, "Error handling onNotificationRemoved for $packageName", e)
+            }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -85,14 +114,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         if (isOutgoingNotification(notification, rawTitle, text)) {
             Log.d(TAG, "Detected outgoing inline reply / sent notification from $packageName. Title: '$rawTitle'")
-            val conversationTitle = notification.extras
-                ?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
-                ?.toString()
-                ?.trim()
-            val responseConversation = conversationTitle
-                ?.takeUnless { it.isBlank() || it.equals("You", ignoreCase = true) || it.equals("Me", ignoreCase = true) }
-                ?: rawTitle
-            val cleanedTitle = (responseConversation ?: "")
+            val cleanedTitle = (rawTitle ?: "")
                 .replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "")
                 .trim()
             if (cleanedTitle.isNotEmpty()) {
@@ -115,25 +137,11 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
                         val recipientNumber = contactSetting?.phoneNumber ?: cleanedTitle
                         val reminderRepository = ReminderRepository(database.reminderDao())
-                        val dismissed = reminderRepository.dismissPendingReminderForResponse(
-                            context = applicationContext,
-                            phoneNumber = recipientNumber,
-                            threadId = 0L,
-                            responseTimestamp = System.currentTimeMillis()
-                        )
-                        // Contact lookup can be unavailable for a notification
-                        // title. Try the raw conversation identity only when
-                        // the primary lookup matched nothing, so one reply
-                        // cannot dismiss two unrelated reminders.
-                        if (!dismissed && recipientNumber != cleanedTitle) {
-                            reminderRepository.dismissPendingReminderForResponse(
-                                context = applicationContext,
-                                phoneNumber = cleanedTitle,
-                                threadId = 0L,
-                                responseTimestamp = System.currentTimeMillis()
-                            )
+                        reminderRepository.dismissPendingRemindersForNumber(applicationContext, recipientNumber)
+                        if (contactSetting != null && contactSetting.phoneNumber != cleanedTitle) {
+                            reminderRepository.dismissPendingRemindersForNumber(applicationContext, cleanedTitle)
                         }
-                        Log.d(TAG, "Matched one pending reminder for response recipient='$recipientNumber', rawTitle='$rawTitle', conversationTitle='$conversationTitle'")
+                        Log.d(TAG, "Dismissed pending reminders for recipient: '$recipientNumber' (rawTitle='$rawTitle')")
                     } catch (e: Exception) {
                         Log.e(TAG, "Error dismissing pending reminders for outgoing notification from $packageName", e)
                     }

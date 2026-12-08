@@ -734,6 +734,11 @@ class SmsContentObserver(
             senderAddress.startsWith("thread:") && conversationThreadId > 0L
         ) {
             getAddressesForThread(context, conversationThreadId)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy {
+                    it.filter(Char::isDigit).takeLast(10).ifBlank { it.lowercase() }
+                }
         } else {
             emptyList()
         }
@@ -886,8 +891,9 @@ class SmsContentObserver(
         timestampMs: Long
     ) {
         val reminderRepository = ReminderRepository(database.reminderDao())
+        val cleanDigits = recipientAddress.filter { it.isDigit() }
         val normalized = recipientAddress.replace(Regex("[^0-9+]"), "")
-            .ifEmpty { recipientAddress.trim() }
+            .ifEmpty { recipientAddress }
         val dismissedByConversation = reminderRepository.dismissPendingReminderForResponse(
             context = context,
             phoneNumber = normalized,
@@ -895,14 +901,11 @@ class SmsContentObserver(
             responseTimestamp = timestampMs
         )
 
-        // Merge 49 also tried the outgoing address as a phone number in
-        // several representations. Keep that compatibility fallback for
-        // individual conversations whose provider thread/address identity
-        // does not line up with the stored contact number. Group reminders
-        // have a blank phone number, so this fallback cannot remove them;
-        // their authoritative thread match above remains unchanged.
+        // Merge 49's phone-based fallback remains necessary for providers
+        // that write an outgoing row with a different/missing thread identity.
+        // The thread match above is attempted first so group conversations and
+        // reminders already delivered as SENT/SNOOZED are still completed.
         if (!dismissedByConversation) {
-            val cleanDigits = recipientAddress.filter { it.isDigit() }
             reminderRepository.dismissPendingRemindersForNumber(context, normalized)
             if (cleanDigits.isNotEmpty() && cleanDigits != normalized) {
                 reminderRepository.dismissPendingRemindersForNumber(context, cleanDigits)
@@ -911,7 +914,12 @@ class SmsContentObserver(
                 reminderRepository.dismissPendingRemindersForNumber(context, recipientAddress)
             }
         }
-        Log.d("ONREAD_CONSISTENCY", "Processed outgoing response: rawRecipient='$recipientAddress', resolvedRecipient='$normalized', threadId=$threadId")
+        Log.d(
+            "ONREAD_CONSISTENCY",
+            "Processed outgoing response: rawRecipient='$recipientAddress', " +
+                "resolvedRecipient='$normalized', threadId=$threadId, " +
+                "matchedByConversation=$dismissedByConversation"
+        )
     }
 
     /**
