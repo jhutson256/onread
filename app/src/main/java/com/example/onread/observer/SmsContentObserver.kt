@@ -726,9 +726,25 @@ class SmsContentObserver(
         val conversationThreadId = threadId.takeIf { it > 0L }
             ?: senderAddress.removePrefix("thread:").toLongOrNull()?.takeIf { it > 0L }
             ?: 0L
-        val groupConversation = isGroupConversation(senderAddress, conversationThreadId)
+        // Some providers expose only a synthetic thread token as the sender
+        // address. Resolve a one-participant thread before deciding that it
+        // is a group, otherwise individual reminders are displayed as
+        // "Group conversation" and cannot resolve the contact name.
+        val threadParticipants = if (
+            senderAddress.startsWith("thread:") && conversationThreadId > 0L
+        ) {
+            getAddressesForThread(context, conversationThreadId)
+        } else {
+            emptyList()
+        }
+        val effectiveSenderAddress = if (threadParticipants.size == 1) {
+            threadParticipants.first()
+        } else {
+            senderAddress
+        }
+        val groupConversation = isGroupConversation(effectiveSenderAddress, conversationThreadId)
 
-        val isSaved = ContactSyncHelper.isContactSaved(context, senderAddress)
+        val isSaved = ContactSyncHelper.isContactSaved(context, effectiveSenderAddress)
         // A group participant may not be saved individually, while the
         // provider still gives us a real conversation and sender identity.
         // Do not hide the group message or manufacture a contact for it.
@@ -737,13 +753,13 @@ class SmsContentObserver(
             return
         }
 
-        val normalizedAddress = if (groupConversation || senderAddress.startsWith("thread:")) {
-            senderAddress.trim()
+        val normalizedAddress = if (groupConversation || effectiveSenderAddress.startsWith("thread:")) {
+            effectiveSenderAddress.trim()
         } else {
-            senderAddress.replace(Regex("[^0-9+]"), "")
-                .ifEmpty { senderAddress.trim() }
+            effectiveSenderAddress.replace(Regex("[^0-9+]"), "")
+                .ifEmpty { effectiveSenderAddress.trim() }
         }
-        val isSyntheticThreadIdentity = groupConversation || normalizedAddress.startsWith("thread:")
+        val isSyntheticThreadIdentity = groupConversation || effectiveSenderAddress.startsWith("thread:")
         val contactPhoneNumber = if (isSyntheticThreadIdentity) "" else normalizedAddress
 
         var contactSetting = if (isSyntheticThreadIdentity) {
@@ -769,7 +785,7 @@ class SmsContentObserver(
             val displayName = if (isSyntheticThreadIdentity) {
                 "Group conversation"
             } else {
-                getContactName(context, senderAddress)
+                getContactName(context, effectiveSenderAddress)
             }
             contactSetting = ContactSettingEntity(
                 contactId = contactId,
@@ -870,30 +886,31 @@ class SmsContentObserver(
         timestampMs: Long
     ) {
         val reminderRepository = ReminderRepository(database.reminderDao())
-        // Some providers expose only the thread token in ADDRESS for an
-        // outgoing one-to-one message. Individual reminders are keyed by the
-        // participant phone number, so recover that number when the thread
-        // has exactly one participant. Keep the token for group threads;
-        // group reminders are keyed by their authoritative thread ID.
-        val outgoingAddress = if (
-            recipientAddress.startsWith("thread:") && threadId > 0L
-        ) {
-            val participants = getAddressesForThread(context, threadId)
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-            if (participants.size == 1) participants.first() else recipientAddress
-        } else {
-            recipientAddress
-        }
-        val normalized = outgoingAddress.replace(Regex("[^0-9+]"), "")
-            .ifEmpty { outgoingAddress.trim() }
-        reminderRepository.dismissPendingReminderForResponse(
+        val normalized = recipientAddress.replace(Regex("[^0-9+]"), "")
+            .ifEmpty { recipientAddress.trim() }
+        val dismissedByConversation = reminderRepository.dismissPendingReminderForResponse(
             context = context,
             phoneNumber = normalized,
             threadId = threadId,
             responseTimestamp = timestampMs
         )
+
+        // Merge 49 also tried the outgoing address as a phone number in
+        // several representations. Keep that compatibility fallback for
+        // individual conversations whose provider thread/address identity
+        // does not line up with the stored contact number. Group reminders
+        // have a blank phone number, so this fallback cannot remove them;
+        // their authoritative thread match above remains unchanged.
+        if (!dismissedByConversation) {
+            val cleanDigits = recipientAddress.filter { it.isDigit() }
+            reminderRepository.dismissPendingRemindersForNumber(context, normalized)
+            if (cleanDigits.isNotEmpty() && cleanDigits != normalized) {
+                reminderRepository.dismissPendingRemindersForNumber(context, cleanDigits)
+            }
+            if (recipientAddress != normalized && recipientAddress != cleanDigits) {
+                reminderRepository.dismissPendingRemindersForNumber(context, recipientAddress)
+            }
+        }
         Log.d("ONREAD_CONSISTENCY", "Processed outgoing response: rawRecipient='$recipientAddress', resolvedRecipient='$normalized', threadId=$threadId")
     }
 
