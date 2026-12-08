@@ -8,6 +8,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.repository.SettingsRepository
 import com.example.onread.util.NotificationHelper
+import com.example.onread.util.ReminderHoursHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -171,6 +172,28 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                                 "${latestReminder?.status}"
                     )
                     return@launch
+                }
+
+                // Reminder hours ("Only remind me during these hours" in Settings):
+                // if it's outside the chosen hours, don't buzz now. Move the
+                // reminder to when the hours start again and check then.
+                if (settingsRepository.useReminderHoursFlow.first()) {
+                    val holdUntil = ReminderHoursHelper.holdUntil(
+                        nowMs = System.currentTimeMillis(),
+                        startHour = settingsRepository.reminderHoursStartHourFlow.first(),
+                        startMinute = settingsRepository.reminderHoursStartMinuteFlow.first(),
+                        endHour = settingsRepository.reminderHoursEndHourFlow.first(),
+                        endMinute = settingsRepository.reminderHoursEndMinuteFlow.first()
+                    )
+                    if (holdUntil != null) {
+                        reminderDao.updateReminder(latestReminder.copy(triggerTime = holdUntil))
+                        NotificationHelper.scheduleReminderAlarm(context, reminderId, holdUntil)
+                        Log.d(
+                            TAG,
+                            "Outside reminder hours; holding reminder ID $reminderId until $holdUntil"
+                        )
+                        return@launch
+                    }
                 }
 
                 NotificationHelper.showReminderNotification(
