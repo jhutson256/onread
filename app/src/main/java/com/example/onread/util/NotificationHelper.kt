@@ -97,7 +97,11 @@ object NotificationHelper {
                 snoozeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Remind me in $snoozeDurationMinutes min", snoozePendingIntent)
+            builder.addAction(
+                0,
+                snoozeActionLabel(snoozeDurationMinutes, currentSnoozeCount, maxSnoozeCount),
+                snoozePendingIntent
+            )
         }
 
         try {
@@ -107,6 +111,29 @@ object NotificationHelper {
         } catch (e: SecurityException) {
             e.printStackTrace()
         }
+    }
+
+    /**
+     * The snooze button's text, e.g. "Remind me in 15 min", or
+     * "Remind me in 1 hour (last time)" on the final snooze allowed
+     * by "Snooze up to" in Settings.
+     */
+    fun snoozeActionLabel(
+        snoozeDurationMinutes: Int,
+        currentSnoozeCount: Int,
+        maxSnoozeCount: Int
+    ): String {
+        val isLastSnooze = currentSnoozeCount == maxSnoozeCount - 1
+        return "Remind me in ${formatSnoozeDuration(snoozeDurationMinutes)}" +
+                if (isLastSnooze) " (last time)" else ""
+    }
+
+    /** "15 min", "1 hour", "2 hours" or "1 hr 30 min", like the Snooze for slider. */
+    fun formatSnoozeDuration(minutes: Int): String = when {
+        minutes < 60 -> "$minutes min"
+        minutes == 60 -> "1 hour"
+        minutes % 60 == 0 -> "${minutes / 60} hours"
+        else -> "${minutes / 60} hr ${minutes % 60} min"
     }
 
     fun scheduleReminderAlarm(context: Context, reminderId: Long, triggerTime: Long) {
