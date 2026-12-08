@@ -10,6 +10,7 @@ import com.example.onread.data.repository.ReminderRepository
 import com.example.onread.observer.SmsContentObserver
 import com.example.onread.service.RcsNotificationListenerService
 import com.example.onread.util.ReminderSchedulingHelper
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -497,5 +498,159 @@ class ContactAndReminderTest {
 
         assertFalse("Standard incoming message should return false",
             RcsNotificationListenerService.isOutgoingTitleOrText("Alice", "Hey what's up?"))
+    }
+
+    @Test
+    fun onUserRepliedToText_matchesByContactName() = runBlocking {
+        val fakeDao = FakeReminderDao()
+        val reminder = ReminderEntity(
+            id = 1L,
+            phoneNumber = "+12085551111",
+            contactName = "Alice Smith",
+            messageBody = "Hi",
+            timestamp = 1000L,
+            triggerTime = 2000L,
+            status = "PENDING"
+        )
+        fakeDao.insertReminder(reminder)
+        val repo = ReminderRepository(fakeDao)
+
+        repo.onUserRepliedToText("Alice Smith")
+
+        assertEquals("DISMISSED", fakeDao.reminders.find { it.id == 1L }?.status)
+    }
+
+    @Test
+    fun onUserRepliedToText_matchesByLast10Digits() = runBlocking {
+        val fakeDao = FakeReminderDao()
+        val reminder = ReminderEntity(
+            id = 2L,
+            phoneNumber = "+12085551234",
+            contactName = "Unknown",
+            messageBody = "Hello",
+            timestamp = 1000L,
+            triggerTime = 2000L,
+            status = "PENDING"
+        )
+        fakeDao.insertReminder(reminder)
+        val repo = ReminderRepository(fakeDao)
+
+        repo.onUserRepliedToText("(208) 555-1234")
+
+        assertEquals("DISMISSED", fakeDao.reminders.find { it.id == 2L }?.status)
+    }
+
+    @Test
+    fun onUserRepliedToText_matchesByRawDigits() = runBlocking {
+        val fakeDao = FakeReminderDao()
+        val reminder = ReminderEntity(
+            id = 3L,
+            phoneNumber = "5551234",
+            contactName = "Bob",
+            messageBody = "Check this out",
+            timestamp = 1000L,
+            triggerTime = 2000L,
+            status = "PENDING"
+        )
+        fakeDao.insertReminder(reminder)
+        val repo = ReminderRepository(fakeDao)
+
+        repo.onUserRepliedToText("5551234")
+
+        assertEquals("DISMISSED", fakeDao.reminders.find { it.id == 3L }?.status)
+    }
+
+    @Test
+    fun onUserRepliedToText_matchesByThreadId() = runBlocking {
+        val fakeDao = FakeReminderDao()
+        val reminder = ReminderEntity(
+            id = 4L,
+            phoneNumber = "+19998887777",
+            contactName = "Family Group",
+            messageBody = "Dinner at 7?",
+            timestamp = 1000L,
+            triggerTime = 2000L,
+            status = "PENDING",
+            threadId = 99L
+        )
+        fakeDao.insertReminder(reminder)
+        val repo = ReminderRepository(fakeDao)
+
+        repo.onUserRepliedToText("Family Group", threadId = 99L)
+
+        assertEquals("DISMISSED", fakeDao.reminders.find { it.id == 4L }?.status)
+    }
+
+    @Test
+    fun onUserRepliedToText_unmatchedLeavesReminderPending() = runBlocking {
+        val fakeDao = FakeReminderDao()
+        val reminder = ReminderEntity(
+            id = 5L,
+            phoneNumber = "+12085559999",
+            contactName = "Charlie",
+            messageBody = "Ping",
+            timestamp = 1000L,
+            triggerTime = 2000L,
+            status = "PENDING"
+        )
+        fakeDao.insertReminder(reminder)
+        val repo = ReminderRepository(fakeDao)
+
+        repo.onUserRepliedToText("Dave")
+
+        assertEquals("PENDING", fakeDao.reminders.find { it.id == 5L }?.status)
+    }
+}
+
+private class FakeReminderDao : ReminderDao {
+    val reminders = mutableListOf<ReminderEntity>()
+
+    override fun getAllReminders(): Flow<List<ReminderEntity>> = flowOf(reminders)
+    override fun getPendingReminders(): Flow<List<ReminderEntity>> = flowOf(reminders.filter { it.status == "PENDING" })
+    override suspend fun getPendingRemindersList(): List<ReminderEntity> = reminders.filter { it.status == "PENDING" }
+    override fun getHistoryReminders(): Flow<List<ReminderEntity>> = flowOf(reminders.filter { it.status != "PENDING" })
+    override fun getReminderById(id: Long): Flow<ReminderEntity?> = flowOf(reminders.find { it.id == id })
+    override fun getRemindersByStatus(status: String): Flow<List<ReminderEntity>> = flowOf(reminders.filter { it.status == status })
+    override suspend fun insertReminder(reminder: ReminderEntity): Long {
+        reminders.add(reminder)
+        return reminder.id
+    }
+    override suspend fun getReminderBySource(sourceType: String, sourceMessageId: String): ReminderEntity? =
+        reminders.find { it.sourceType == sourceType && it.sourceMessageId == sourceMessageId }
+    override suspend fun getRemindersSince(cutoffTime: Long): List<ReminderEntity> =
+        reminders.filter { it.timestamp >= cutoffTime }
+    override suspend fun hasRecentPendingReminder(
+        phoneNumber: String,
+        phoneSuffix: String,
+        messageBody: String,
+        cutoffTime: Long
+    ): Boolean = false
+    override suspend fun updateReminder(reminder: ReminderEntity) {
+        val index = reminders.indexOfFirst { it.id == reminder.id }
+        if (index != -1) {
+            reminders[index] = reminder
+        }
+    }
+    override suspend fun deleteReminder(reminder: ReminderEntity) {
+        reminders.removeIf { it.id == reminder.id }
+    }
+    override suspend fun deleteReminderById(id: Long) {
+        reminders.removeIf { it.id == id }
+    }
+    override suspend fun dismissRemindersForNumber(phoneNumber: String) {
+        reminders.forEachIndexed { i, r ->
+            if (r.phoneNumber == phoneNumber && r.status == "PENDING") {
+                reminders[i] = r.copy(status = "DISMISSED")
+            }
+        }
+    }
+    override suspend fun getPendingRemindersForNumber(phoneNumber: String, phoneSuffix: String): List<ReminderEntity> =
+        reminders.filter { it.status == "PENDING" && (it.phoneNumber == phoneNumber || it.phoneNumber.endsWith(phoneSuffix)) }
+    override suspend fun dismissRemindersForPhoneSuffix(phoneSuffix: String) {
+        reminders.forEachIndexed { i, r ->
+            if (r.status == "PENDING" && r.phoneNumber.endsWith(phoneSuffix)) {
+                reminders[i] = r.copy(status = "DISMISSED")
+            }
+        }
     }
 }

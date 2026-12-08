@@ -3,6 +3,7 @@ package com.example.onread.data.repository
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.example.onread.data.database.AppDatabase
 import com.example.onread.data.dao.ReminderDao
 import com.example.onread.data.entity.ReminderEntity
 import com.example.onread.util.MessageDeduplicator
@@ -362,8 +363,104 @@ class ReminderRepository(
         reminderDao.deleteReminderById(id)
     }
 
+    /**
+     * Dismisses pending reminders when a user replies to or opens a text conversation.
+     * Matches pending reminders broadly by:
+     * 1) Contact name (title)
+     * 2) Raw digits
+     * 3) Last 10 digits of phone number or contact name
+     * 4) Thread ID
+     */
+    suspend fun onUserRepliedToText(
+        identifier: String,
+        replyTimestamp: Long = System.currentTimeMillis(),
+        context: Context? = null,
+        threadId: Long = 0L
+    ) {
+        val cleanedIdentifier = identifier.trim()
+        if (cleanedIdentifier.isBlank() && threadId <= 0L) return
+
+        val pendingReminders = reminderDao.getPendingRemindersList()
+        if (pendingReminders.isEmpty()) return
+
+        val inputDigits = cleanedIdentifier.filter { it.isDigit() }
+        val last10Digits = if (inputDigits.length >= 10) inputDigits.takeLast(10) else null
+        val parsedThreadId = cleanedIdentifier.toLongOrNull()
+
+        val matchingReminders = pendingReminders.filter { reminder ->
+            // 1. Thread ID match
+            val matchesThreadId = (threadId > 0L && reminder.threadId == threadId) ||
+                    (parsedThreadId != null && parsedThreadId > 0L && reminder.threadId == parsedThreadId)
+
+            if (matchesThreadId) return@filter true
+
+            // 2. Contact Name (title) match (exact, case-insensitive, or substring)
+            val reminderNameClean = reminder.contactName.trim()
+            val matchesName = reminderNameClean.equals(cleanedIdentifier, ignoreCase = true) ||
+                    (reminderNameClean.isNotEmpty() && cleanedIdentifier.isNotEmpty() &&
+                            (reminderNameClean.contains(cleanedIdentifier, ignoreCase = true) ||
+                             cleanedIdentifier.contains(reminderNameClean, ignoreCase = true)))
+
+            if (matchesName) return@filter true
+
+            // 3. Raw digits / Phone number match
+            val reminderDigits = reminder.phoneNumber.filter { it.isDigit() }
+            val nameDigits = reminder.contactName.filter { it.isDigit() }
+
+            val matchesRawDigits = inputDigits.isNotEmpty() && (
+                    (reminderDigits.isNotEmpty() && reminderDigits == inputDigits) ||
+                    (nameDigits.isNotEmpty() && nameDigits == inputDigits) ||
+                    isPhoneNumberMatch(reminder.phoneNumber, cleanedIdentifier)
+            )
+
+            if (matchesRawDigits) return@filter true
+
+            // 4. Last 10 digits match
+            val matchesLast10 = last10Digits != null && (
+                    (reminderDigits.length >= 10 && reminderDigits.takeLast(10) == last10Digits) ||
+                    (nameDigits.length >= 10 && nameDigits.takeLast(10) == last10Digits)
+            )
+
+            matchesLast10
+        }
+
+        if (matchingReminders.isEmpty()) {
+            Log.d(
+                "ONREAD_REASON",
+                "No pending reminder matched reply/open for identifier='$identifier', threadId=$threadId"
+            )
+            return
+        }
+
+        for (reminder in matchingReminders) {
+            reminderDao.updateReminder(reminder.copy(status = "DISMISSED"))
+            if (context != null) {
+                NotificationHelper.cancelReminderAlarm(context, reminder.id)
+                try {
+                    NotificationManagerCompat.from(context).cancel(reminder.id.toInt())
+                } catch (_: Exception) {
+                }
+            }
+            Log.d(
+                "ONREAD_REASON",
+                "Dismissed pending reminder ID ${reminder.id} for $identifier via reply/open event"
+            )
+        }
+    }
+
     companion object {
         private val replacementMutex = Mutex()
+
+        @Volatile
+        private var INSTANCE: ReminderRepository? = null
+
+        fun getInstance(context: Context): ReminderRepository {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: ReminderRepository(
+                    AppDatabase.getDatabase(context.applicationContext).reminderDao()
+                ).also { INSTANCE = it }
+            }
+        }
 
         fun isPhoneNumberMatch(
             num1: String,

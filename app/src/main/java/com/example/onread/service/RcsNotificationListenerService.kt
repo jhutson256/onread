@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
+import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -42,20 +43,44 @@ class RcsNotificationListenerService : NotificationListenerService() {
         serviceScope.cancel()
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn == null) return
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        super.onNotificationRemoved(sbn, rankingMap, reason)
+        val pkg = sbn.packageName ?: return
+        if (!isMessagingPackage(pkg)) return
 
-        val packageName = sbn.packageName ?: return
-        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
+        val title = extractTitle(sbn) ?: return
+        Log.d("ONREAD_REASON", "Notification removed for $title from $pkg with reason code: $reason")
 
-        if (!isMessagingApp(packageName, defaultSmsPackage)) {
-            return
+        when (reason) {
+            REASON_CANCEL, REASON_CANCEL_ALL -> {
+                // User manually swiped away or cleared notification shade -> DO NOT DISMISS REMINDER
+                Log.d("ONREAD_REASON", "Notification swiped away (reason=$reason). Keeping reminder ACTIVE.")
+            }
+            REASON_APP_CANCEL, REASON_APP_CANCEL_ALL, REASON_CLICK, REASON_ACTION_CLICK -> {
+                // Google Messages canceled notification because user opened chat or replied -> DISMISS REMINDER
+                Log.d("ONREAD_REASON", "Google Messages canceled notification via open/reply (reason=$reason). DISMISSING REMINDER for $title.")
+                val repo = ReminderRepository.getInstance(applicationContext)
+                CoroutineScope(Dispatchers.IO).launch {
+                    repo.onUserRepliedToText(title, replyTimestamp = System.currentTimeMillis(), context = applicationContext)
+                }
+            }
+            else -> {
+                Log.d("ONREAD_REASON", "Other removal reason ($reason) for $title. Leaving reminder active.")
+            }
         }
+    }
 
-        // A messaging-app notification can be removed because it was replaced,
-        // grouped, or cleared by the system. That is not proof of an outgoing
-        // reply and must not dismiss the app's newest pending reminder.
-        Log.d(TAG, "Ignoring removed messaging notification key=${sbn.key}; pending reminders are unchanged")
+    private fun isMessagingPackage(pkg: String): Boolean {
+        val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(this)
+        return isMessagingApp(pkg, defaultSmsPackage)
+    }
+
+    private fun extractTitle(sbn: StatusBarNotification): String? {
+        val notification = sbn.notification ?: return null
+        val (rawTitle, _) = extractTitleAndText(notification)
+        if (rawTitle.isNullOrBlank()) return null
+        val cleanedTitle = rawTitle.replace(Regex("^(To:|Sent to:|You:)\\s*", RegexOption.IGNORE_CASE), "").trim()
+        return cleanedTitle.ifEmpty { rawTitle.trim() }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -293,6 +318,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "RcsNotifListener"
+        const val REASON_ACTION_CLICK = 100
 
         private val KNOWN_MESSAGING_PACKAGES = setOf(
             "com.google.android.apps.messaging",
