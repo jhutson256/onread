@@ -901,11 +901,39 @@ class SmsContentObserver(
             responseTimestamp = timestampMs
         )
 
-        // Merge 49's phone-based fallback remains necessary for providers
-        // that write an outgoing row with a different/missing thread identity.
-        // The thread match above is attempted first so group conversations and
-        // reminders already delivered as SENT/SNOOZED are still completed.
-        if (!dismissedByConversation) {
+        // A group reply must remain thread-based. Only a one-to-one thread may
+        // use the phone fallback, because group participants can share phone
+        // numbers with unrelated individual reminders.
+        val participantAddresses = if (threadId > 0L) {
+            getAddressesForThread(context, threadId)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy {
+                    it.filter(Char::isDigit).takeLast(10).ifBlank { it.lowercase() }
+                }
+        } else {
+            emptyList()
+        }
+        val isIndividualConversation = threadId <= 0L || participantAddresses.size <= 1
+        val individualPhoneCandidates = buildList {
+            if (participantAddresses.size == 1) add(participantAddresses.first())
+            add(normalized)
+            if (cleanDigits.isNotEmpty()) add(cleanDigits)
+            if (recipientAddress != normalized && recipientAddress != cleanDigits) {
+                add(recipientAddress)
+            }
+        }.distinct()
+
+        if (!dismissedByConversation && isIndividualConversation) {
+            for (candidate in individualPhoneCandidates) {
+                if (reminderRepository.dismissActiveRemindersForNumber(context, candidate)) {
+                    break
+                }
+            }
+        }
+
+        if (!dismissedByConversation && isIndividualConversation) {
+            // Preserve Merge 49's pending-only fallback for legacy rows.
             reminderRepository.dismissPendingRemindersForNumber(context, normalized)
             if (cleanDigits.isNotEmpty() && cleanDigits != normalized) {
                 reminderRepository.dismissPendingRemindersForNumber(context, cleanDigits)
