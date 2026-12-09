@@ -1,5 +1,7 @@
 package com.example.onread.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Telephony
@@ -147,41 +149,7 @@ fun ReminderCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                val intent = if (reminder.threadId > 0L) {
-                    Intent(Intent.ACTION_VIEW, Uri.parse("content://mms-sms/conversations/${reminder.threadId}")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        Telephony.Sms.getDefaultSmsPackage(context)?.let { setPackage(it) }
-                    }
-                } else {
-                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                }
-                try {
-                    context.startActivity(intent)
-                } catch (e: Exception) {
-                    // Some messaging apps do not resolve the conversation URI
-                    // when it is package-qualified. Retry without a package
-                    // before falling back to a one-to-one SMS intent.
-                    if (reminder.threadId > 0L && intent.`package` != null) {
-                        try {
-                            intent.setPackage(null)
-                            context.startActivity(intent)
-                            return@clickable
-                        } catch (_: Exception) {
-                        }
-                    }
-                    if (reminder.phoneNumber.isNotBlank()) {
-                        val fallbackIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        try {
-                            context.startActivity(fallbackIntent)
-                        } catch (ex: Exception) {
-                            ex.printStackTrace()
-                        }
-                    }
-                }
+                openReminderConversation(context, reminder)
             },
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -270,6 +238,48 @@ fun ReminderCard(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun openReminderConversation(context: Context, reminder: ReminderEntity) {
+    if (reminder.threadId <= 0L) {
+        if (reminder.phoneNumber.isBlank()) return
+        try {
+            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${reminder.phoneNumber}")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (e: ActivityNotFoundException) {
+            e.printStackTrace()
+        }
+        return
+    }
+
+    val conversationUri = Uri.parse("content://mms-sms/conversations/${reminder.threadId}")
+    val defaultSmsPackage = Telephony.Sms.getDefaultSmsPackage(context)
+    val intents = listOf(
+        Intent(Intent.ACTION_VIEW, conversationUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            defaultSmsPackage?.let { setPackage(it) }
+        },
+        Intent(Intent.ACTION_VIEW, conversationUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            setDataAndType(conversationUri, "vnd.android-dir/mms-sms")
+            defaultSmsPackage?.let { setPackage(it) }
+        },
+        Intent(Intent.ACTION_VIEW, conversationUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        },
+        Intent(Intent.ACTION_VIEW, conversationUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            setDataAndType(conversationUri, "vnd.android-dir/mms-sms")
+        }
+    )
+    for (intent in intents) {
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
         }
     }
 }
