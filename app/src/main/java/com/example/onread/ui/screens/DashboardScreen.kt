@@ -20,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.onread.data.entity.ReminderEntity
 import com.example.onread.ui.viewmodel.DashboardViewModel
+import com.example.onread.util.NotificationHelper
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -33,11 +35,14 @@ fun DashboardScreen(
 ) {
     val reminders by viewModel.reminders.collectAsState()
     var selectedFilter by remember { mutableStateOf("PENDING") }
+    val context = LocalContext.current
     val filteredReminders = remember(reminders, selectedFilter) {
         reminders.filter {
             when (selectedFilter) {
-                "PENDING" -> it.status == "PENDING"
-                "HANDLED" -> it.status == "HANDLED" || it.status == "SENT" || it.status == "DISMISSED"
+                // Still waiting for a reply: not shown yet, already shown, or snoozed.
+                // Same "active" statuses ReminderDao uses.
+                "PENDING" -> it.status in ACTIVE_REMINDER_STATUSES
+                "HANDLED" -> it.status !in ACTIVE_REMINDER_STATUSES
                 else -> true
             }
         }.sortedByDescending { it.timestamp }
@@ -123,8 +128,14 @@ fun DashboardScreen(
                     items(filteredReminders, key = { it.id }) { reminder ->
                         ReminderCard(
                             reminder = reminder,
-                            onDismiss = { viewModel.dismissReminder(reminder.id) },
-                            onMarkHandled = { viewModel.markReminderHandled(reminder) },
+                            onDismiss = {
+                                clearReminderFromPhone(context, reminder.id)
+                                viewModel.dismissReminder(reminder.id)
+                            },
+                            onMarkHandled = {
+                                clearReminderFromPhone(context, reminder.id)
+                                viewModel.markReminderHandled(reminder)
+                            },
                             onDelete = { viewModel.deleteReminder(reminder) }
                         )
                     }
@@ -144,6 +155,13 @@ fun ReminderCard(
     val context = LocalContext.current
     val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault()) }
     val timeFormatted = dateFormat.format(Date(reminder.timestamp))
+    val isActive = reminder.status in ACTIVE_REMINDER_STATUSES
+    // A snoozed reminder waits for its next alarm with snoozeCount above 0.
+    val isSnoozed = reminder.status == "SNOOZED" ||
+            (reminder.status == "PENDING" && reminder.snoozeCount > 0)
+    val backAt = remember(reminder.triggerTime) {
+        SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(reminder.triggerTime))
+    }
 
     Card(
         modifier = Modifier
@@ -170,23 +188,28 @@ fun ReminderCard(
                 )
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = when (reminder.status) {
-                        "PENDING" -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
                     }
                 ) {
                     Text(
-                        text = when (reminder.status) {
-                            "PENDING" -> "Waiting"
-                            "SENT" -> "Reminded"
-                            "HANDLED", "DISMISSED" -> "Done"
-                            else -> reminder.status.lowercase().replaceFirstChar { it.uppercase() }
+                        text = when {
+                            isSnoozed -> "Snoozed"
+                            else -> when (reminder.status) {
+                                "PENDING" -> "Waiting"
+                                "SENT" -> "Reminded"
+                                "HANDLED", "DISMISSED" -> "Done"
+                                else -> reminder.status.lowercase().replaceFirstChar { it.uppercase() }
+                            }
                         },
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = when (reminder.status) {
-                            "PENDING" -> MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                 }
@@ -217,6 +240,14 @@ fun ReminderCard(
                 color = MaterialTheme.colorScheme.outline
             )
 
+            if (isSnoozed) {
+                Text(
+                    text = "Snoozed · Onread will remind you again at $backAt",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             Row(
@@ -227,7 +258,7 @@ fun ReminderCard(
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Rounded.Delete, contentDescription = "Delete reminder", tint = MaterialTheme.colorScheme.error)
                 }
-                if (reminder.status == "PENDING") {
+                if (isActive) {
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(onClick = onDismiss) {
                         Text("Skip")
@@ -242,6 +273,18 @@ fun ReminderCard(
     }
 }
 
+// Reminders that are still waiting for a reply (same as ReminderDao's "active" list).
+private val ACTIVE_REMINDER_STATUSES = setOf("PENDING", "SENT", "SNOOZED")
+
+// When a reminder is handled from this screen, also remove its notification
+// and any alarm still scheduled for it, so it can't pop up afterwards.
+private fun clearReminderFromPhone(context: android.content.Context, reminderId: Long) {
+    NotificationHelper.cancelReminderAlarm(context, reminderId)
+    try {
+        NotificationManagerCompat.from(context).cancel(reminderId.toInt())
+    } catch (_: Exception) {
+    }
+}
 private fun openReminderConversation(context: Context, reminder: ReminderEntity) {
     if (reminder.threadId <= 0L) {
         if (reminder.phoneNumber.isBlank()) return

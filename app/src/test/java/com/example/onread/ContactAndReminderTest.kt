@@ -652,6 +652,8 @@ private class FakeReminderDao : ReminderDao {
     override fun getAllReminders(): Flow<List<ReminderEntity>> = flowOf(reminders)
     override fun getPendingReminders(): Flow<List<ReminderEntity>> = flowOf(reminders.filter { it.status == "PENDING" })
     override suspend fun getPendingRemindersList(): List<ReminderEntity> = reminders.filter { it.status == "PENDING" }
+    override suspend fun getActiveRemindersList(): List<ReminderEntity> =
+        reminders.filter { it.status in setOf("PENDING", "SENT", "SNOOZED") }
     override fun getHistoryReminders(): Flow<List<ReminderEntity>> = flowOf(reminders.filter { it.status != "PENDING" })
     override fun getReminderById(id: Long): Flow<ReminderEntity?> = flowOf(reminders.find { it.id == id })
     override fun getRemindersByStatus(status: String): Flow<List<ReminderEntity>> = flowOf(reminders.filter { it.status == status })
