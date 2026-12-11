@@ -101,6 +101,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
         }
 
         val (rawTitle, text) = extractTitleAndText(notification)
+        val conversationTitle = extractConversationTitle(notification)
         val subject = notification.extras?.let {
             it.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
                 ?: it.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()
@@ -159,6 +160,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
                     rawTitle,
                     text,
                     subject,
+                    conversationTitle,
                     postTime,
                     buildNotificationMessageId(notification, sbn.key, postTime, text),
                     isGroupNotification(notification, rawTitle)
@@ -173,6 +175,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
         rawTitle: String,
         messageText: String?,
         subject: String?,
+        conversationTitle: String?,
         postTime: Long,
         sourceMessageId: String,
         isGroupChat: Boolean
@@ -187,7 +190,7 @@ class RcsNotificationListenerService : NotificationListenerService() {
             hasRecentProviderReminder(messageText, postTime, reminderDao = AppDatabase.getDatabase(applicationContext).reminderDao())
         ) {
             if (isGroupChat) {
-                updateProviderGroupReminderTitle(messageText, rawTitle, postTime)
+                updateProviderGroupReminderTitle(messageText, conversationTitle ?: "", postTime)
             }
             Log.d(TAG, "Skipping notification-only insert because provider already contains the message; title='$rawTitle'")
             return
@@ -207,13 +210,25 @@ class RcsNotificationListenerService : NotificationListenerService() {
 
         val allContacts = contactDao.getAllContactSettings().first()
 
-        val contactSetting = resolveContactSetting(
-            context = applicationContext,
-            rawTitle = rawTitle,
-            allContacts = allContacts,
-            savedContactsOnly = savedContactsOnly,
-            defaultContactReminderEnabled = defaultContactReminderEnabled
-        )
+        val contactSetting = if (isGroupChat) {
+            ContactSettingEntity(
+                contactId = "group_notification_${postTime}",
+                phoneNumber = "",
+                displayName = conversationTitle?.takeIf { it.isNotBlank() }
+                    ?: "Group conversation",
+                isReminderEnabled = defaultContactReminderEnabled,
+                customDelayMinutes = null,
+                isSavedContact = false
+            )
+        } else {
+            resolveContactSetting(
+                context = applicationContext,
+                rawTitle = rawTitle,
+                allContacts = allContacts,
+                savedContactsOnly = savedContactsOnly,
+                defaultContactReminderEnabled = defaultContactReminderEnabled
+            )
+        }
 
         if (contactSetting == null) {
             Log.d(TAG, "Skipping notification for '$rawTitle': Could not resolve contact or rejected by savedContactsOnly")
@@ -433,6 +448,14 @@ class RcsNotificationListenerService : NotificationListenerService() {
             }
 
             return Pair(title?.trim(), text?.trim())
+        }
+
+        fun extractConversationTitle(notification: Notification): String? {
+            return notification.extras
+                ?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+                ?.toString()
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
         }
 
         fun buildNotificationMessageId(

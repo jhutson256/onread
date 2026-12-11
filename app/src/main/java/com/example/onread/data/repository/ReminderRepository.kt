@@ -286,6 +286,31 @@ class ReminderRepository(
         }
     }
 
+    /** Dismiss active individual reminders when a provider changes thread identity. */
+    suspend fun dismissActiveRemindersForNumber(
+        context: Context,
+        phoneNumber: String
+    ): Boolean {
+        if (phoneNumber.isBlank()) return false
+
+        val matches = reminderDao.getActiveRemindersList().filter { reminder ->
+            isPhoneNumberMatch(reminder.phoneNumber, phoneNumber)
+        }
+        for (reminder in matches) {
+            reminderDao.updateReminder(reminder.copy(status = "DISMISSED"))
+            NotificationHelper.cancelReminderAlarm(context, reminder.id)
+            try {
+                NotificationManagerCompat.from(context).cancel(reminder.id.toInt())
+            } catch (_: Exception) {
+            }
+            Log.d(
+                "ONREAD_CONSISTENCY",
+                "Dismissed active individual reminder ID ${reminder.id} by phone=$phoneNumber"
+            )
+        }
+        return matches.isNotEmpty()
+    }
+
     /**
      * Dismisses the current pending reminder for an outgoing response.  The
      * lookup is deliberately done against the live pending rows, rather than
